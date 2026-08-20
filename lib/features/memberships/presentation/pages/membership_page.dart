@@ -1,3 +1,5 @@
+// ignore_for_file: unused_element
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -5,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/result/result.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../core/widgets/vaku_extra_slots_upgrade_ack_dialog.dart';
@@ -16,6 +19,8 @@ import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../payments/domain/repositories/payments_repository.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
+import '../../../wallet/domain/entities/nfc_models.dart';
+import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../cubit/membership_cubit.dart';
 import '../../data/memberships_repository.dart';
 import '../../domain/entities/membership_plan.dart';
@@ -334,7 +339,7 @@ class _MembershipPageState extends State<MembershipPage>
                 subscribingPlanId: _subscribingPlanId,
                 onSubscribe: _subscribe,
               ),
-              _BenefitsView(benefits: payload.benefits),
+              _BenefitsView(benefits: payload.benefits, plans: plans),
               _InvoicesView(invoices: payload.invoices),
             ],
           ),
@@ -555,9 +560,10 @@ class _PlansList extends StatelessWidget {
 }
 
 class _BenefitsView extends StatelessWidget {
-  const _BenefitsView({required this.benefits});
+  const _BenefitsView({required this.benefits, required this.plans});
 
   final Map<String, dynamic> benefits;
+  final List<MembershipPlan> plans;
 
   @override
   Widget build(BuildContext context) {
@@ -608,7 +614,108 @@ class _BenefitsView extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.md),
+        _PrintedUidBenefitsCard(benefits: benefits, plans: plans),
       ],
+    );
+  }
+}
+
+class _PrintedUidBenefitsCard extends StatelessWidget {
+  const _PrintedUidBenefitsCard({required this.benefits, required this.plans});
+
+  final Map<String, dynamic> benefits;
+  final List<MembershipPlan> plans;
+
+  bool get _isPremium {
+    return plans.any(
+      (plan) =>
+          plan.isCurrent &&
+          (plan.code.toLowerCase().contains('premium') ||
+              plan.name.toLowerCase().contains('premium')),
+    );
+  }
+
+  List<String> get _exclusiveItems {
+    final raw =
+        benefits['printedUidBenefits'] ??
+        benefits['physicalUidBenefits'] ??
+        benefits['exclusivePhysicalCardBenefits'];
+    if (raw is List) {
+      return raw
+          .map((e) => e.toString())
+          .where((e) => e.trim().isNotEmpty)
+          .toList();
+    }
+    return const [];
+  }
+
+  List<String> get _entitledUids {
+    final raw =
+        benefits['printedCardUids'] ??
+        benefits['entitledPhysicalUids'] ??
+        benefits['physicalCardUids'];
+    if (raw is List) {
+      return raw.map((e) => e.toString().toUpperCase()).toList();
+    }
+    return const [];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Result<List<PhysicalNfcCard>>>(
+      future: getIt<WalletRepository>().physicalNfcCards(),
+      builder: (context, snapshot) {
+        final cards = snapshot.data?.when(
+          success: (items) => items,
+          failure: (_) => const <PhysicalNfcCard>[],
+        );
+        final associated = cards ?? const <PhysicalNfcCard>[];
+        final entitled = _entitledUids;
+        final matching = entitled.isEmpty
+            ? const <PhysicalNfcCard>[]
+            : associated
+                  .where(
+                    (card) => entitled.any(
+                      (uid) =>
+                          card.cardUid.toUpperCase() == uid ||
+                          card.maskedUid.toUpperCase().contains(
+                            uid.length <= 8 ? uid : uid.substring(0, 4),
+                          ),
+                    ),
+                  )
+                  .toList();
+        final exclusive = _exclusiveItems;
+        final unlocked =
+            _isPremium && matching.isNotEmpty && exclusive.isNotEmpty;
+
+        return CiervoCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Exclusivos de tarjeta física (UID impreso)',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                unlocked
+                    ? 'Estos beneficios aplican solo a los UID de la tirada impresa asociados a tu cuenta.'
+                    : 'Los beneficios premium de UID se activan cuando el backend confirma que tu tarjeta física pertenece al lote impreso.',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              if (unlocked) ...[
+                const SizedBox(height: AppSpacing.sm),
+                ...matching.map(
+                  (card) => Text('UID ${card.maskedUid} · ${card.label}'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                ...exclusive.map((item) => Text('- $item')),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }

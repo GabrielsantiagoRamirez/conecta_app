@@ -4,6 +4,7 @@ import '../models/ticket_models.dart';
 abstract interface class TicketsRepository {
   Future<Result<TicketEventsPage>> events({
     String? city,
+    String? country,
     String? category,
     String? date,
     int page,

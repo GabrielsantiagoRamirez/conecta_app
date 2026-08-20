@@ -13,6 +13,7 @@ import '../../domain/entities/nfc_models.dart';
 import '../../domain/entities/wallet_card.dart';
 import '../../domain/repositories/wallet_repository.dart';
 import '../utils/nfc_navigation.dart';
+import '../widgets/ciervo_physical_card_view.dart';
 
 class NfcPhysicalCardsPage extends StatefulWidget {
   const NfcPhysicalCardsPage({this.walletCard, super.key});
@@ -148,8 +149,14 @@ class _NfcPhysicalCardsPageState extends State<NfcPhysicalCardsPage> {
     );
     if (!mounted) return;
     await result.when(
-      success: (_) {
-        setState(() => _countryCode = country);
+      success: (registered) {
+        setState(() {
+          _countryCode = country;
+          _cards = [
+            registered,
+            ..._cards.where((item) => item.id != registered.id),
+          ];
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Tarjeta física registrada.')),
         );
@@ -408,16 +415,15 @@ class _NfcPhysicalCardsPageState extends State<NfcPhysicalCardsPage> {
                   else
                     ..._cards.map(
                       (card) => Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
                         child: CiervoCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              CiervoPhysicalCardView(card: card),
+                              const SizedBox(height: AppSpacing.sm),
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: Icon(
-                                  card.isBlocked ? Icons.block : Icons.nfc,
-                                ),
                                 title: Text(card.label),
                                 subtitle: Text(
                                   [

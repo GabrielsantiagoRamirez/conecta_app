@@ -1,3 +1,5 @@
+// ignore_for_file: use_null_aware_elements
+
 import 'package:dio/dio.dart';
 
 import '../../../core/errors/error_mapper.dart';

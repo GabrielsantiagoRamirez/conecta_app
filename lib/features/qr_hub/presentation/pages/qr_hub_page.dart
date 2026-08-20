@@ -1,3 +1,5 @@
+// ignore_for_file: use_build_context_synchronously
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -42,8 +44,12 @@ class QrHubPage extends StatelessWidget {
             description:
                 'Para eventos, reservas, accesos y cuando te deban escanear.',
             useCiervoLogo: true,
-            color: Theme.of(context).colorScheme.primaryContainer,
-            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+            color: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFF1A1712)
+                : Theme.of(context).colorScheme.primaryContainer,
+            foregroundColor: Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFFF5EEDC)
+                : Theme.of(context).colorScheme.onPrimaryContainer,
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute<void>(builder: (_) => const MyQrPage())),
@@ -169,13 +175,13 @@ class _ScanQrPageState extends State<ScanQrPage> {
     super.dispose();
   }
 
-  bool _photosDenied = false;
+  bool _cameraDenied = false;
 
   Future<void> _startCamera() async {
     setState(() {
       _source = _ScanSource.camera;
       _error = null;
-      _photosDenied = false;
+      _cameraDenied = false;
     });
     final granted = await PermissionManager.instance.ensure(
       context,
@@ -194,24 +200,13 @@ class _ScanQrPageState extends State<ScanQrPage> {
     setState(() {
       _busy = true;
       _error = null;
-      _photosDenied = false;
+      _cameraDenied = false;
     });
-    final granted = await PermissionManager.instance.ensure(
-      context,
-      AppPermissionKind.photos,
-    );
-    if (!granted) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _photosDenied = true;
-        _error = 'Necesitamos acceso a tu galería para leer el QR.';
-      });
-      return;
-    }
 
     final image = await _picker.pickImage(source: ImageSource.gallery);
+
     if (!mounted) return;
+
     if (image == null) {
       setState(() => _busy = false);
       return;
@@ -219,16 +214,20 @@ class _ScanQrPageState extends State<ScanQrPage> {
 
     try {
       final capture = await _controller.analyzeImage(image.path);
+
       String? raw;
+
       if (capture != null) {
         for (final barcode in capture.barcodes) {
           final value = barcode.rawValue?.trim();
+
           if (value != null && value.isNotEmpty) {
             raw = value;
             break;
           }
         }
       }
+
       if (raw == null) {
         setState(() {
           _busy = false;
@@ -236,7 +235,9 @@ class _ScanQrPageState extends State<ScanQrPage> {
         });
         return;
       }
+
       setState(() => _busy = false);
+
       await QrScanRouter.handle(
         context,
         raw,
@@ -244,6 +245,7 @@ class _ScanQrPageState extends State<ScanQrPage> {
       );
     } catch (_) {
       if (!mounted) return;
+
       setState(() {
         _busy = false;
         _error = 'No pudimos leer el QR de la imagen seleccionada.';
@@ -314,10 +316,10 @@ class _ScanQrPageState extends State<ScanQrPage> {
               foregroundColor: Theme.of(context).colorScheme.onSurface,
               onTap: _busy ? null : _pickFromGallery,
             ),
-            if (_photosDenied) ...[
+            if (_cameraDenied) ...[
               const SizedBox(height: AppSpacing.md),
               PermissionDeniedState(
-                kind: AppPermissionKind.photos,
+                kind: AppPermissionKind.camera,
                 onRetry: _pickFromGallery,
               ),
             ] else if (_error != null) ...[
@@ -466,7 +468,7 @@ class _HubActionCard extends StatelessWidget {
           child: Row(
             children: [
               if (useCiervoLogo)
-                const CiervoLogoMark(size: 48)
+                const CiervoLogoMark(size: 48, contrastBackground: true)
               else
                 Icon(icon ?? Icons.qr_code_2, size: 40, color: foregroundColor),
               const SizedBox(width: AppSpacing.md),

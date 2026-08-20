@@ -1,3 +1,5 @@
+// ignore_for_file: override_on_non_overriding_member
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:nfc_manager/nfc_manager.dart';
@@ -25,9 +27,6 @@ abstract interface class AppPermissionService {
 
   /// Solicita cámara solo cuando el usuario va a escanear QR o tomar foto.
   Future<bool> requestCameraIfNeeded();
-
-  /// Solicita acceso a fotos/galería para escanear QR desde imagen.
-  Future<bool> requestPhotosIfNeeded();
 
   /// Solicita acceso a contactos para encontrar usuarios CIERVO.
   Future<bool> requestContactsIfNeeded();
@@ -88,15 +87,9 @@ class DeviceAppPermissionService implements AppPermissionService {
         return _mapPermissionStatus(await Permission.notification.status);
       }
     }
-    if (kind == AppPermissionKind.photos) {
-      final photos = _mapPermissionStatus(await Permission.photos.status);
-      if (photos.allowsUse || photos.needsSettings) return photos;
-      return _mapPermissionStatus(await Permission.storage.status);
-    }
     final value = await switch (kind) {
       AppPermissionKind.camera => Permission.camera.status,
       AppPermissionKind.contacts => Permission.contacts.status,
-      AppPermissionKind.photos ||
       AppPermissionKind.notifications ||
       AppPermissionKind.location ||
       AppPermissionKind.nfc => Future.value(PermissionStatus.denied),
@@ -179,27 +172,6 @@ class DeviceAppPermissionService implements AppPermissionService {
   }
 
   @override
-  Future<bool> requestPhotosIfNeeded() async {
-    final photos = await Permission.photos.status;
-    if (photos.isGranted || photos.isLimited) return true;
-
-    final storage = await Permission.storage.status;
-    if (storage.isGranted || storage.isLimited) return true;
-
-    if (photos.isPermanentlyDenied ||
-        photos.isRestricted ||
-        storage.isPermanentlyDenied ||
-        storage.isRestricted) {
-      return false;
-    }
-
-    final photosResult = await Permission.photos.request();
-    if (photosResult.isGranted || photosResult.isLimited) return true;
-
-    final storageResult = await Permission.storage.request();
-    return storageResult.isGranted || storageResult.isLimited;
-  }
-
   AppPermissionState _mapPermissionStatus(PermissionStatus status) {
     if (status.isGranted) return AppPermissionState.granted;
     if (status.isLimited) return AppPermissionState.limited;

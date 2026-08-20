@@ -1,3 +1,5 @@
+// ignore_for_file: use_null_aware_elements
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/network/api_response_unwrapper.dart';

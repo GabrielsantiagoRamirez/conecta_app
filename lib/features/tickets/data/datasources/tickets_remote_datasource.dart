@@ -1,3 +1,5 @@
+// ignore_for_file: use_null_aware_elements
+
 import '../../../../core/network/api_response_unwrapper.dart';
 import '../../../../core/network/network_client.dart';
 import '../../domain/models/ticket_models.dart';
@@ -5,6 +7,7 @@ import '../../domain/models/ticket_models.dart';
 abstract interface class TicketsRemoteDataSource {
   Future<TicketEventsPage> events({
     String? city,
+    String? country,
     String? category,
     String? date,
     int page,
@@ -53,6 +56,7 @@ class DioTicketsRemoteDataSource implements TicketsRemoteDataSource {
   @override
   Future<TicketEventsPage> events({
     String? city,
+    String? country,
     String? category,
     String? date,
     int page = 1,
@@ -70,6 +74,8 @@ class DioTicketsRemoteDataSource implements TicketsRemoteDataSource {
         'page': page,
         'pageSize': pageSize,
         if (city != null && city.trim().isNotEmpty) 'city': city.trim(),
+        if (country != null && country.trim().isNotEmpty)
+          'country': country.trim().toUpperCase(),
         if (category != null && category.trim().isNotEmpty)
           'category': category.trim(),
         if (date != null && date.trim().isNotEmpty) 'date': date.trim(),

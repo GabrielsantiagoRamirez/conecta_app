@@ -1,5 +1,6 @@
 import '../../../../core/errors/error_mapper.dart';
 import '../../../../core/result/result.dart';
+import '../../../../core/utils/image_upload_validator.dart';
 import '../../domain/entities/chat_button.dart';
 import '../../domain/entities/chat_conversation.dart';
 import '../../domain/entities/chat_message.dart';
@@ -150,12 +151,16 @@ class ChatRepositoryImpl implements ChatRepository {
     final uploaded = await const ChatImageUploader().uploadForConversation(
       conversationId: id,
       localPath: path,
+      fileName: fileName,
     );
     if (uploaded != null) {
+      final isVideo =
+          (uploaded.mediaType ?? '').startsWith('video/') ||
+          ImageUploadValidator.isVideo(path: path, fileName: fileName);
       return messageFromJson(
         await _remote.sendTypedMessage(
           id,
-          messageType: 'Image',
+          messageType: isVideo ? 'Video' : 'Image',
           body: '',
           mediaUrl: uploaded.mediaUrl,
           storagePath: uploaded.storagePath,

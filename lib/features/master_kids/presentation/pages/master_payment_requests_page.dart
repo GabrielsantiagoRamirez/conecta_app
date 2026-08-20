@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/utils/idempotency_key.dart';
+import '../../../../shared/widgets/ciervo_qr_view.dart';
 import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
 import '../../../kids_v2/domain/models/kids_v2_models.dart';
 import '../../data/repositories/master_kids_repository.dart';
@@ -132,9 +135,7 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
   }
 
   Future<void> _showIssuedSecret(PaymentTokenIssued issued) {
-    if (!issued.secretShown ||
-        issued.token?.isNotEmpty != true ||
-        issued.pin?.isNotEmpty != true) {
+    if (!issued.secretShown) {
       return showDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
@@ -154,38 +155,7 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.key_outlined),
-        title: const Text('Credencial de un solo uso'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Muéstrala ahora. No se guardará ni podrá recuperarse.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'PIN: ${issued.pin}',
-              style: Theme.of(dialogContext).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              issued.token!,
-              textAlign: TextAlign.center,
-              style: Theme.of(dialogContext).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
-            Text('Expira: ${issued.expiresAt.toLocal()}'),
-          ],
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Ocultar definitivamente'),
-          ),
-        ],
-      ),
+      builder: (dialogContext) => _KidsAuthTokenDialog(issued: issued),
     );
   }
 
@@ -350,4 +320,94 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
             ),
     ),
   );
+}
+
+class _KidsAuthTokenDialog extends StatefulWidget {
+  const _KidsAuthTokenDialog({required this.issued});
+
+  final PaymentTokenIssued issued;
+
+  @override
+  State<_KidsAuthTokenDialog> createState() => _KidsAuthTokenDialogState();
+}
+
+class _KidsAuthTokenDialogState extends State<_KidsAuthTokenDialog> {
+  Timer? _ticker;
+  Duration _remaining = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    final remaining = widget.issued.expiresAt.difference(
+      DateTime.now().toUtc(),
+    );
+    setState(
+      () => _remaining = remaining.isNegative ? Duration.zero : remaining,
+    );
+    if (remaining.isNegative) {
+      _ticker?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final issued = widget.issued;
+    final qr = issued.displayQrPayload;
+    final minutes = _remaining.inMinutes
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    final seconds = _remaining.inSeconds
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    return AlertDialog(
+      icon: const Icon(Icons.key_outlined),
+      title: const Text('Token de 3 minutos'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Muéstralo en el comercio. No se volverá a mostrar.',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '$minutes:$seconds',
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            if (issued.pin?.isNotEmpty == true) ...[
+              const SizedBox(height: 12),
+              Text(
+                issued.pin!,
+                style: Theme.of(context).textTheme.displaySmall,
+              ),
+            ],
+            if (qr != null) ...[
+              const SizedBox(height: 16),
+              CiervoQrView(data: qr, size: 180),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Ocultar definitivamente'),
+        ),
+      ],
+    );
+  }
 }

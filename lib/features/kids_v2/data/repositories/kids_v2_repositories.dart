@@ -104,6 +104,9 @@ abstract interface class KidsRepository {
   Future<Result<ShieldDecision>> validateShield(
     KidsRulesValidateRequest request,
   );
+  Future<Result<ShieldDecision>> previewPaymentRequest(
+    KidsShieldPreviewRequest request,
+  );
   Future<Result<void>> registerSecurityAttempt(
     KidSecurityAttemptRequest request,
   );
@@ -152,6 +155,10 @@ class KidsRepositoryImpl implements KidsRepository {
   Future<Result<ShieldDecision>> validateShield(
     KidsRulesValidateRequest request,
   ) => _guard(() => _remote.validateShield(request));
+  @override
+  Future<Result<ShieldDecision>> previewPaymentRequest(
+    KidsShieldPreviewRequest request,
+  ) => _guard(() => _remote.previewPaymentRequest(request));
   @override
   Future<Result<void>> registerSecurityAttempt(
     KidSecurityAttemptRequest request,

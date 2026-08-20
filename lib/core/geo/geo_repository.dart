@@ -1,3 +1,5 @@
+// ignore_for_file: use_null_aware_elements
+
 import '../errors/error_mapper.dart';
 import '../network/api_response_unwrapper.dart';
 import '../network/network_client.dart';

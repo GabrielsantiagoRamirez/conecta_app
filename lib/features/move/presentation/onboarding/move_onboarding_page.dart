@@ -1176,9 +1176,7 @@ class _AssetPicker extends StatelessWidget {
       ),
     );
     if (source == null || !context.mounted) return;
-    final permission = source == ImageSource.camera
-        ? AppPermissionKind.camera
-        : AppPermissionKind.photos;
+    final permission = AppPermissionKind.camera;
     final allowed = await PermissionManager.instance.ensure(
       context,
       permission,

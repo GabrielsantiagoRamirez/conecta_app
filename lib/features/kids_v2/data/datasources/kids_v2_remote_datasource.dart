@@ -24,6 +24,9 @@ abstract interface class KidsV2RemoteDataSource {
   );
   Future<ReservationPolicy> reservationPolicy(int commerceId);
   Future<ShieldDecision> validateShield(KidsRulesValidateRequest request);
+  Future<ShieldDecision> previewPaymentRequest(
+    KidsShieldPreviewRequest request,
+  );
   Future<void> registerSecurityAttempt(KidSecurityAttemptRequest request);
   Future<PaymentRequest> createPaymentRequest(PayForMeCommand command);
   Future<List<PaymentRequest>> sentPaymentRequests();
@@ -153,6 +156,17 @@ class DioKidsV2RemoteDataSource implements KidsV2RemoteDataSource {
   }
 
   @override
+  Future<ShieldDecision> previewPaymentRequest(
+    KidsShieldPreviewRequest request,
+  ) async {
+    final response = await _dio.post<dynamic>(
+      '$_kids/shield/preview-payment-request',
+      data: request.toJson(),
+    );
+    return ShieldDecision.fromJson(_map(response.data));
+  }
+
+  @override
   Future<void> registerSecurityAttempt(
     KidSecurityAttemptRequest request,
   ) async {
@@ -165,7 +179,15 @@ class DioKidsV2RemoteDataSource implements KidsV2RemoteDataSource {
       '$_kids/payment-requests',
       data: command.toJson(),
     );
-    return PaymentRequest.fromJson(_map(response.data));
+    final map = _map(response.data);
+    final nested = map['paymentRequest'];
+    final requestJson = nested is Map
+        ? {
+            ...jsonMap(nested),
+            if (map['shield'] != null) 'shield': map['shield'],
+          }
+        : map;
+    return PaymentRequest.fromJson(requestJson);
   }
 
   @override

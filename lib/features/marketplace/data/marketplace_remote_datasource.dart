@@ -1,3 +1,5 @@
+// ignore_for_file: use_null_aware_elements
+
 import '../../../core/network/api_response_unwrapper.dart';
 import '../../../core/network/network_client.dart';
 import '../domain/entities/marketplace_models.dart';

@@ -82,6 +82,40 @@ void main() {
     expect(repeated.secretShown, isFalse);
     expect(repeated.token, isNull);
     expect(repeated.pin, isNull);
+    expect(repeated.qrPayload, isNull);
+  });
+
+  test('token emitido usa qrPayload del backend', () {
+    final issued = PaymentTokenIssued.fromJson({
+      'authorizationId': 99,
+      'paymentRequestId': 123,
+      'commerceId': 10,
+      'amount': 18900,
+      'currency': 'COP',
+      'token': 'abc',
+      'pin': '123456',
+      'expiresAt': '2026-08-19T22:03:00Z',
+      'secretShown': true,
+      'qrPayload': 'ciervo://kids-auth/abc',
+    });
+
+    expect(issued.displayQrPayload, 'ciervo://kids-auth/abc');
+    expect(issued.pin, '123456');
+  });
+
+  test('secondary admin body includes canApprovePayments', () {
+    const command = SecondaryAdminCommand(
+      userId: 456,
+      relationshipType: 1,
+      canApprovePayments: true,
+    );
+
+    expect(command.toJson(), {
+      'userId': 456,
+      'secondaryUserId': 456,
+      'relationshipType': 1,
+      'canApprovePayments': true,
+    });
   });
 
   test('reglas tipadas conservan nombres en lugar de IDs crudos', () {

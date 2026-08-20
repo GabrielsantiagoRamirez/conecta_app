@@ -1,6 +1,5 @@
 enum AppPermissionKind {
   camera,
-  photos,
   contacts,
   location,
   notifications,
@@ -10,7 +9,6 @@ enum AppPermissionKind {
 extension AppPermissionKindX on AppPermissionKind {
   String get title => switch (this) {
     AppPermissionKind.camera => 'Cámara',
-    AppPermissionKind.photos => 'Galería y fotos',
     AppPermissionKind.contacts => 'Contactos',
     AppPermissionKind.location => 'Ubicación',
     AppPermissionKind.notifications => 'Notificaciones',
@@ -20,8 +18,6 @@ extension AppPermissionKindX on AppPermissionKind {
   String get explanation => switch (this) {
     AppPermissionKind.camera =>
       'La usamos para escanear códigos QR, tomar fotos de documentos y verificar tu identidad.',
-    AppPermissionKind.photos =>
-      'La usamos para elegir imágenes desde tu galería, como fotos de documentos o códigos QR.',
     AppPermissionKind.contacts =>
       'La usamos para encontrar amigos en Ciervo y enviarles invitaciones.',
     AppPermissionKind.location =>
@@ -35,8 +31,6 @@ extension AppPermissionKindX on AppPermissionKind {
   String get deniedMessage => switch (this) {
     AppPermissionKind.camera =>
       'Necesitamos acceso a la cámara para continuar.',
-    AppPermissionKind.photos =>
-      'Necesitamos acceso a tu galería para leer la imagen.',
     AppPermissionKind.contacts =>
       'Necesitamos acceso a tus contactos para buscar amigos en Ciervo.',
     AppPermissionKind.location =>

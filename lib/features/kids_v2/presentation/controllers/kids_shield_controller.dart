@@ -5,18 +5,20 @@ import '../../domain/models/kids_v2_models.dart';
 
 class KidsShieldState {
   const KidsShieldState({
-    required this.paymentSessionId,
+    required this.resourceId,
     required this.decision,
     this.attemptRegistered = false,
     this.message,
   });
 
-  final String paymentSessionId;
+  final String resourceId;
   final ShieldDecision decision;
   final bool attemptRegistered;
   final String? message;
 
-  bool get rejected => !decision.allowed && !decision.requiresApproval;
+  String get paymentSessionId => resourceId;
+  bool get rejected => decision.rejected;
+  bool get canRequest => decision.canRequest;
 }
 
 class KidsShieldController {
@@ -29,41 +31,69 @@ class KidsShieldController {
       KidsRulesValidateRequest(paymentSessionId),
     );
     return result.when(
-      success: (decision) async {
-        if (decision.allowed || decision.requiresApproval) {
-          return Success(
-            KidsShieldState(
-              paymentSessionId: paymentSessionId,
-              decision: decision,
-            ),
-          );
-        }
-
-        final attempt = await _repository.registerSecurityAttempt(
-          KidSecurityAttemptRequest(
-            resourceId: paymentSessionId,
-            reasonCode: decision.ruleMatched ?? decision.reason,
-          ),
-        );
-        return attempt.when(
-          success: (_) => Success(
-            KidsShieldState(
-              paymentSessionId: paymentSessionId,
-              decision: decision,
-              attemptRegistered: true,
-            ),
-          ),
-          failure: (error) => Success(
-            KidsShieldState(
-              paymentSessionId: paymentSessionId,
-              decision: decision,
-              message:
-                  'La operación fue rechazada. ${UserErrorMessage.from(error)}',
-            ),
-          ),
-        );
-      },
+      success: (decision) =>
+          _finalize(resourceId: paymentSessionId, decision: decision),
       failure: (error) async => Failure(error),
+    );
+  }
+
+  Future<Result<KidsShieldState>> previewPaymentRequest({
+    required int commerceId,
+    required double amount,
+    required String currency,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final result = await _repository.previewPaymentRequest(
+      KidsShieldPreviewRequest(
+        commerceId: commerceId,
+        amount: amount,
+        currency: currency,
+        latitude: latitude,
+        longitude: longitude,
+      ),
+    );
+    return result.when(
+      success: (decision) =>
+          _finalize(resourceId: '$commerceId', decision: decision),
+      failure: (error) async => Failure(error),
+    );
+  }
+
+  Future<Result<KidsShieldState>> _finalize({
+    required String resourceId,
+    required ShieldDecision decision,
+  }) async {
+    if (!decision.rejected && !decision.isCriticalRejection) {
+      return Success(
+        KidsShieldState(resourceId: resourceId, decision: decision),
+      );
+    }
+
+    final attempt = await _repository.registerSecurityAttempt(
+      KidSecurityAttemptRequest(
+        resourceId: resourceId,
+        reasonCode:
+            decision.errorCode ?? decision.ruleMatched ?? decision.reason,
+      ),
+    );
+    return attempt.when(
+      success: (_) => Success(
+        KidsShieldState(
+          resourceId: resourceId,
+          decision: decision,
+          attemptRegistered: true,
+          message: decision.uiMessage,
+        ),
+      ),
+      failure: (error) => Success(
+        KidsShieldState(
+          resourceId: resourceId,
+          decision: decision,
+          message:
+              'La operación fue rechazada. ${UserErrorMessage.from(error)}',
+        ),
+      ),
     );
   }
 }

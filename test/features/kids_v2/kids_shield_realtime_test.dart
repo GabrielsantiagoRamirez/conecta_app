@@ -50,6 +50,38 @@ void main() {
         failure: (error) => fail('$error'),
       );
     });
+
+    test(
+      'preview AGE_RESTRICTED registra intento y bloquea solicitar',
+      () async {
+        final repository = _FakeKidsRepository(
+          shield: const ShieldDecision(
+            allowed: false,
+            requiresApproval: false,
+            errorCode: 'AGE_RESTRICTED',
+            displayMessage: 'Edad no permitida',
+          ),
+        );
+
+        final result = await KidsShieldController(repository)
+            .previewPaymentRequest(
+              commerceId: 10,
+              amount: 18900,
+              currency: 'COP',
+              latitude: 4.71,
+              longitude: -74.21,
+            );
+
+        expect(repository.securityAttempts, hasLength(1));
+        result.when(
+          success: (state) {
+            expect(state.rejected, isTrue);
+            expect(state.decision.isCriticalRejection, isTrue);
+          },
+          failure: (error) => fail('$error'),
+        );
+      },
+    );
   });
 
   group('Kids realtime', () {
@@ -236,6 +268,11 @@ class _FakeKidsRepository implements KidsRepository {
 
   final ShieldDecision shield;
   final securityAttempts = <KidSecurityAttemptRequest>[];
+
+  @override
+  Future<Result<ShieldDecision>> previewPaymentRequest(
+    KidsShieldPreviewRequest request,
+  ) async => Success(shield);
 
   @override
   Future<Result<ShieldDecision>> validateShield(

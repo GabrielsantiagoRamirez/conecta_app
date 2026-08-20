@@ -1,8 +1,9 @@
-// ignore_for_file: unnecessary_underscores
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/location/location_service.dart';
@@ -23,6 +24,8 @@ class TicketsCatalogPage extends StatefulWidget {
 
 class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
   TicketEventCategory? _category;
+  String? _country;
+  String? _city;
   late Future<_CatalogData> _future;
 
   @override
@@ -43,6 +46,8 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
 
     final pageResult = await repo.events(
       category: _category?.apiValue,
+      city: _city,
+      country: _country,
       page: 1,
       pageSize: 40,
       latitude: lat,
@@ -90,14 +95,87 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
     }
 
     return _CatalogData(
-      events: page.items,
-      highlights: highlights,
-      nearby: nearby,
-      recommended: recommended,
+      events: _prepare(page.items, lat: lat, lng: lng),
+      highlights: _prepare(highlights, lat: lat, lng: lng),
+      nearby: _prepare(nearby, lat: lat, lng: lng),
+      recommended: _prepare(recommended, lat: lat, lng: lng),
     );
   }
 
+  List<TicketEventSummary> _prepare(
+    List<TicketEventSummary> items, {
+    double? lat,
+    double? lng,
+  }) {
+    var filtered = items.where((event) {
+      if (_country != null &&
+          event.inferredCountryCode != null &&
+          event.inferredCountryCode != _country) {
+        return false;
+      }
+      if (_city != null &&
+          (event.city ?? '').toLowerCase() != _city!.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }).toList();
+    filtered.sort((a, b) {
+      final da = _distanceKm(a, lat, lng);
+      final db = _distanceKm(b, lat, lng);
+      if (da == null && db == null) return 0;
+      if (da == null) return 1;
+      if (db == null) return -1;
+      return da.compareTo(db);
+    });
+    return filtered;
+  }
+
+  double? _distanceKm(TicketEventSummary event, double? lat, double? lng) {
+    if (event.distanceKm != null) return event.distanceKm;
+    if (lat == null ||
+        lng == null ||
+        event.latitude == null ||
+        event.longitude == null) {
+      return null;
+    }
+    const earth = 6371.0;
+    final dLat = _rad(event.latitude! - lat);
+    final dLng = _rad(event.longitude! - lng);
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_rad(lat)) *
+            math.cos(_rad(event.latitude!)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  double _rad(double degrees) => degrees * math.pi / 180;
+
   void _reload() => setState(() => _future = _load());
+
+  List<String> _citiesForCountry(String? country) {
+    final known = switch (country) {
+      'CO' => const [
+        'Bogotá',
+        'Medellín',
+        'Cali',
+        'Barranquilla',
+        'Cartagena',
+        'Funza',
+        'Mosquera',
+      ],
+      'CL' => const ['Santiago', 'Valparaíso', 'Concepción'],
+      'MX' => const ['Ciudad de Mexico', 'Guadalajara', 'Monterrey'],
+      'PE' => const ['Lima', 'Arequipa', 'Cusco'],
+      'AR' => const ['Buenos Aires', 'Córdoba', 'Rosario'],
+      _ => const <String>[],
+    };
+    if (_city != null && !known.contains(_city)) {
+      return [_city!, ...known];
+    }
+    return known;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -150,6 +228,75 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              0,
+              AppSpacing.md,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _country,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'País',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Todos los países'),
+                      ),
+                      for (final code
+                          in CountryRegistration.paymentCountryCodes)
+                        DropdownMenuItem<String?>(
+                          value: code,
+                          child: Text(CountryRegistration.countryLabel(code)),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() {
+                        _country = value;
+                        _city = null;
+                        _future = _load();
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _city,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Ciudad',
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('Todas las ciudades'),
+                      ),
+                      for (final city in _citiesForCountry(_country))
+                        DropdownMenuItem<String?>(
+                          value: city,
+                          child: Text(city),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      setState(() {
+                        _city = value;
+                        _future = _load();
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: FutureBuilder<_CatalogData>(
               future: _future,
@@ -180,6 +327,15 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
                   child: ListView(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     children: [
+                      if (data.nearby.isNotEmpty) ...[
+                        Text(
+                          'Cerca de ti',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        ...data.nearby.map((e) => _EventCard(event: e)),
+                        const SizedBox(height: AppSpacing.lg),
+                      ],
                       if (data.highlights.isNotEmpty) ...[
                         Text(
                           'Destacados',
@@ -191,7 +347,7 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: data.highlights.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(width: AppSpacing.sm),
                             itemBuilder: (context, index) => SizedBox(
                               width: 240,
@@ -203,15 +359,6 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
-                      if (data.nearby.isNotEmpty) ...[
-                        Text(
-                          'Cerca de ti',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        ...data.nearby.map((e) => _EventCard(event: e)),
                         const SizedBox(height: AppSpacing.lg),
                       ],
                       if (data.recommended.isNotEmpty) ...[
@@ -282,6 +429,8 @@ class _EventCard extends StatelessWidget {
       event.category.label,
       if (event.city?.isNotEmpty == true) event.city,
       if (event.venue?.isNotEmpty == true) event.venue,
+      if (event.distanceKm != null)
+        '${event.distanceKm!.toStringAsFixed(event.distanceKm! < 10 ? 1 : 0)} km',
     ].join(' · ');
 
     return SizedBox(

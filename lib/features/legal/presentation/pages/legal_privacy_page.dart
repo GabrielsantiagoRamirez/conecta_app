@@ -132,7 +132,6 @@ class LegalPrivacyPage extends StatelessWidget {
 
   static IconData _iconFor(AppPermissionKind kind) => switch (kind) {
     AppPermissionKind.camera => Icons.photo_camera_outlined,
-    AppPermissionKind.photos => Icons.photo_library_outlined,
     AppPermissionKind.contacts => Icons.contacts_outlined,
     AppPermissionKind.location => Icons.location_on_outlined,
     AppPermissionKind.notifications => Icons.notifications_active_outlined,

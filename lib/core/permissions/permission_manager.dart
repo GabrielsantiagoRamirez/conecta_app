@@ -42,7 +42,6 @@ class PermissionManager {
 
     return switch (kind) {
       AppPermissionKind.camera => _service.requestCameraIfNeeded(),
-      AppPermissionKind.photos => _service.requestPhotosIfNeeded(),
       AppPermissionKind.contacts => _service.requestContactsIfNeeded(),
       AppPermissionKind.location => _requestLocation(),
       AppPermissionKind.notifications => _requestNotifications(),

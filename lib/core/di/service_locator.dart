@@ -89,6 +89,7 @@ import '../../features/notifications/presentation/cubit/notification_badges_cubi
 import '../notifications/notifications_sync.dart';
 import '../notifications/ciervo_push_service.dart';
 import '../geo/geo_repository.dart';
+import '../platform/platform_operations_repository.dart';
 import '../contacts/contacts_matcher.dart';
 import '../notifications/notification_events_listener.dart';
 import '../../features/place_detail/data/business_detail_repository.dart';
@@ -467,6 +468,9 @@ Future<void> configureDependencies() async {
     )
     ..registerLazySingleton<GeoRepository>(
       () => GeoRepository(getIt<NetworkClient>()),
+    )
+    ..registerLazySingleton<PlatformOperationsRepository>(
+      () => PlatformOperationsRepository(getIt<NetworkClient>()),
     )
     ..registerLazySingleton<ExchangeRateRepository>(
       () => ExchangeRateRepository(getIt<NetworkClient>()),

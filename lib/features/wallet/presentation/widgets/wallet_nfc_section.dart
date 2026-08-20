@@ -85,7 +85,21 @@ class _WalletNfcSectionState extends State<WalletNfcSection> {
                   ),
                 ),
               ),
-              if (legacyNfc) ...[
+              ActionChip(
+                avatar: Icon(
+                  Icons.credit_card_outlined,
+                  size: 18,
+                  color: accent,
+                ),
+                label: const Text('Tarjeta física'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        NfcPhysicalCardsPage(walletCard: widget.selectedCard),
+                  ),
+                ),
+              ),
+              if (legacyNfc)
                 ActionChip(
                   avatar: const Icon(Icons.nfc, size: 18),
                   label: const Text('Pago NFC CIERVO'),
@@ -94,17 +108,6 @@ class _WalletNfcSectionState extends State<WalletNfcSection> {
                     walletCardId: widget.selectedCard?.id,
                   ),
                 ),
-                ActionChip(
-                  avatar: const Icon(Icons.credit_card_outlined, size: 18),
-                  label: const Text('Tarjeta fisica'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          NfcPhysicalCardsPage(walletCard: widget.selectedCard),
-                    ),
-                  ),
-                ),
-              ],
             ],
           );
         },

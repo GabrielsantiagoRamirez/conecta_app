@@ -144,7 +144,7 @@ class PhysicalNfcCardDto {
     return PhysicalNfcCardDto(
       id: _int(json['id']),
       identifier: _stringOrNull(json['identifier']),
-      cardUid: '${json['cardUid'] ?? json['uid'] ?? ''}',
+      cardUid: '${json['cardUid'] ?? json['uid'] ?? json['nfcUid'] ?? json['Uid'] ?? ''}',
       label: '${json['label'] ?? 'Tarjeta CIERVO'}',
       status: status,
       walletCardId: _intOrNull(json['walletCardId']),

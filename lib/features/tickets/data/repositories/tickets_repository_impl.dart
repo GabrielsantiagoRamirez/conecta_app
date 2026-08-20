@@ -20,6 +20,7 @@ class TicketsRepositoryImpl implements TicketsRepository {
   @override
   Future<Result<TicketEventsPage>> events({
     String? city,
+    String? country,
     String? category,
     String? date,
     int page = 1,
@@ -33,6 +34,7 @@ class TicketsRepositoryImpl implements TicketsRepository {
   }) => _guard(
     () => _remote.events(
       city: city,
+      country: country,
       category: category,
       date: date,
       page: page,

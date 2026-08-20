@@ -1,3 +1,5 @@
+// ignore_for_file: duplicate_ignore, use_null_aware_elements
+
 import 'package:dio/dio.dart';
 
 import '../../../core/errors/error_mapper.dart';
@@ -43,6 +45,7 @@ class KidMeRepository {
       queryParameters: {
         if (query != null && query.trim().isNotEmpty) 'query': query.trim(),
         if (city != null && city.trim().isNotEmpty) 'city': city.trim(),
+        // ignore: use_null_aware_elements
         if (categoryId != null) 'categoryId': categoryId,
         'page': page,
         'pageSize': pageSize,
@@ -182,11 +185,13 @@ class KidMeRepository {
   Future<Result<Map<String, dynamic>>> requestPayForMe({
     required double amount,
     required String idempotencyKey,
-    String? businessId,
+    required int businessId,
+    required double latitude,
+    required double longitude,
     String? description,
     String? currency,
     String? payerCiervoUserCode,
-    String? chatConversationId,
+    required int chatConversationId,
   }) => _guard(() async {
     final resolvedCurrency = currency ?? 'COP';
     final response = await _client.dio.post<dynamic>(
@@ -195,17 +200,16 @@ class KidMeRepository {
         if (payerCiervoUserCode != null &&
             payerCiervoUserCode.trim().isNotEmpty)
           'payerCiervoUserCode': payerCiervoUserCode.trim(),
-        if (businessId != null && businessId.isNotEmpty)
-          'businessId': int.tryParse(businessId) ?? businessId,
+        'businessId': businessId,
         'amount': amount,
         'currency': resolvedCurrency,
         if (description != null && description.trim().isNotEmpty)
           'description': description.trim(),
         'purpose': 'PayForMe',
         'idempotencyKey': idempotencyKey,
-        if (chatConversationId != null && chatConversationId.trim().isNotEmpty)
-          'chatConversationId':
-              int.tryParse(chatConversationId) ?? chatConversationId,
+        'chatConversationId': chatConversationId,
+        'latitude': latitude,
+        'longitude': longitude,
       },
     );
     return unwrapApiMap(response.data);

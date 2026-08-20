@@ -152,8 +152,14 @@ class _CiervoBottomNavScaffoldState extends State<CiervoBottomNavScaffold> {
                           selected: _selectedIndex == _qrIndex,
                           isQr: true,
                           onTap: () => _selectTab(_qrIndex),
-                          icon: const CiervoLogoMark(size: 24),
-                          selectedIcon: const CiervoLogoMark(size: 26),
+                          icon: const CiervoLogoMark(
+                            size: 24,
+                            contrastBackground: true,
+                          ),
+                          selectedIcon: const CiervoLogoMark(
+                            size: 26,
+                            contrastBackground: true,
+                          ),
                         ),
                         _CiervoNavItem(
                           label: 'Reservas',
@@ -222,12 +228,12 @@ class _CiervoNavItem extends StatelessWidget {
     final backgroundColor = !selected
         ? Colors.transparent
         : isQr
-        ? Colors.black
+        ? const Color(0xFF1A1712)
         : scheme.primaryContainer;
     final foregroundColor = !selected
         ? scheme.onSurfaceVariant
         : isQr
-        ? Colors.white
+        ? const Color(0xFFF5EEDC)
         : scheme.onPrimaryContainer;
 
     return Expanded(

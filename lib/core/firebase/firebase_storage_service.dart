@@ -60,4 +60,10 @@ class FirebaseStorageService {
     final stamp = DateTime.now().millisecondsSinceEpoch;
     return 'chat/$conversationId/$stamp.jpg';
   }
+
+  String chatMediaPath(String conversationId, {required String extension}) {
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final ext = extension.startsWith('.') ? extension : '.$extension';
+    return 'chat/$conversationId/$stamp$ext';
+  }
 }

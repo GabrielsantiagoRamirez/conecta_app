@@ -34,6 +34,21 @@ class ChatMessage {
     return type == 'image' || type == 'file';
   }
 
+  bool get isVideoMessage {
+    final type = messageType.toLowerCase();
+    if (type == 'video') return true;
+    for (final candidate in [mediaUrl, attachmentUrl, thumbnailUrl]) {
+      final value = candidate?.toLowerCase() ?? '';
+      if (value.endsWith('.mp4') ||
+          value.endsWith('.mov') ||
+          value.endsWith('.webm') ||
+          value.endsWith('.m4v')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   String? get resolvedImageUrl {
     for (final candidate in [thumbnailUrl, mediaUrl, attachmentUrl]) {
       final text = candidate?.trim();

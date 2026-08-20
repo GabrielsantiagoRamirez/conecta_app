@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
+import '../../../../core/errors/app_exception.dart';
 import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/notifications/notifications_sync.dart';
+import '../../../../core/platform/platform_models.dart';
+import '../../../../core/platform/platform_operations_repository.dart';
 import '../../../../core/result/result.dart';
 import '../../domain/entities/recharge_intent.dart';
 import '../../domain/entities/wallet_card.dart';
@@ -10,9 +15,22 @@ import '../../domain/repositories/wallet_repository.dart';
 import 'wallet_state.dart';
 
 class WalletCubit extends Cubit<WalletState> {
-  WalletCubit(this._repository) : super(const WalletState());
+  WalletCubit(
+    this._repository, {
+    PlatformOperationsRepository? platformOperations,
+  }) : _platformOperations = platformOperations,
+       super(const WalletState());
 
   final WalletRepository _repository;
+  final PlatformOperationsRepository? _platformOperations;
+
+  PlatformOperationsRepository? get _platform {
+    if (_platformOperations != null) return _platformOperations;
+    if (getIt.isRegistered<PlatformOperationsRepository>()) {
+      return getIt<PlatformOperationsRepository>();
+    }
+    return null;
+  }
 
   Future<void> load() async {
     emit(state.copyWith(status: WalletStatus.loading, clearMessages: true));
@@ -233,6 +251,17 @@ class WalletCubit extends Cubit<WalletState> {
         clearTransferResult: true,
       ),
     );
+    final receiverUserId = int.tryParse(state.resolvedUser?.userId ?? '');
+    final preview = await _previewCharge(
+      type: 'TRANSFER',
+      amount: amount,
+      currency: currency,
+      receiverUserId: receiverUserId,
+    );
+    if (preview != null) {
+      emit(state.copyWith(status: WalletStatus.loaded, errorMessage: preview));
+      return;
+    }
     final result = await _repository.transfer(
       targetCiervoUserCode: targetCiervoUserCode,
       amount: amount,
@@ -251,6 +280,7 @@ class WalletCubit extends Cubit<WalletState> {
         );
         _refreshNotificationsInbox();
         load();
+        unawaited(_pollOperation(type: 'TRANSFER', id: transfer.id));
       },
       failure: (error) => emit(
         state.copyWith(
@@ -523,5 +553,46 @@ class WalletCubit extends Cubit<WalletState> {
     if (getIt.isRegistered<NotificationsSync>()) {
       getIt<NotificationsSync>().notifyInboxMayHaveChanged();
     }
+  }
+
+  Future<String?> _previewCharge({
+    required String type,
+    required double amount,
+    required String currency,
+    int? businessId,
+    int? receiverUserId,
+  }) async {
+    final platform = _platform;
+    if (platform == null) return null;
+    final result = await platform.preview(
+      PlatformOperationPreviewRequest(
+        type: type,
+        amount: amount,
+        currency: currency,
+        businessId: businessId,
+        receiverUserId: receiverUserId,
+      ),
+    );
+    return result.when(
+      success: (preview) {
+        if (preview.blocked) {
+          return 'Esta operación está bloqueada. El riesgo lo decide Ciervo, no la app.';
+        }
+        return null;
+      },
+      failure: (error) {
+        if (error is AppException && error.statusCode == 404) return null;
+        return UserErrorMessage.from(error);
+      },
+    );
+  }
+
+  Future<void> _pollOperation({
+    required String type,
+    required String id,
+  }) async {
+    final platform = _platform;
+    if (platform == null || id.trim().isEmpty) return;
+    await platform.status(type: type, id: id);
   }
 }

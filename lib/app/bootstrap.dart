@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../core/crash/crash_reporting_service.dart';
 import '../core/auth/auth_bootstrap_service.dart';
 import '../core/di/service_locator.dart';
+import '../core/media/android_photo_picker.dart';
 import '../features/memberships/presentation/cubit/membership_cubit.dart';
 import '../core/experience/experience_mode_cubit.dart';
 import '../core/session/session_manager.dart';
@@ -20,6 +21,7 @@ import '../shared/widgets/ciervo_error_state.dart';
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configureAndroidPhotoPicker();
   runApp(const _BootstrapRoot());
 }
 

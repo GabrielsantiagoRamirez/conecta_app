@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/location/location_service.dart';
@@ -226,11 +227,11 @@ class _ConversationViewState extends State<_ConversationView> {
                                 icon: const Icon(Icons.location_on_outlined),
                               ),
                               IconButton(
-                                tooltip: 'Enviar imagen',
+                                tooltip: 'Enviar foto o video',
                                 onPressed: state.isSending
                                     ? null
                                     : () => _pickAndSendMedia(context),
-                                icon: const Icon(Icons.attach_file),
+                                icon: const Icon(Icons.perm_media_outlined),
                               ),
                               IconButton(
                                 onPressed: state.isSending
@@ -267,6 +268,7 @@ class _ConversationViewState extends State<_ConversationView> {
     final validationError = ImageUploadValidator.validate(
       path: media.path,
       fileName: media.name,
+      allowVideo: true,
     );
     if (validationError != null) {
       ScaffoldMessenger.of(
@@ -315,6 +317,9 @@ class _MessageContent extends StatelessWidget {
     }
     if (message.locationPayload != null) {
       return ChatLocationCard(payload: message.locationPayload!);
+    }
+    if (message.isVideoMessage) {
+      return _ChatVideoTile(message: message);
     }
     if (message.isImageMessage) {
       return Column(
@@ -537,4 +542,49 @@ class _GiftCard extends StatelessWidget {
       if (payload.description != null) Text(payload.description!),
     ],
   );
+}
+
+class _ChatVideoTile extends StatelessWidget {
+  const _ChatVideoTile({required this.message});
+
+  final ChatMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = message.resolvedImageUrl;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: url == null
+            ? null
+            : () => launchUrl(
+                Uri.parse(url),
+                mode: LaunchMode.externalApplication,
+              ),
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: 220,
+          height: 140,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.play_circle_fill,
+                size: 48,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 8),
+              const Text('Video'),
+              if (message.body.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(message.body, textAlign: TextAlign.center),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

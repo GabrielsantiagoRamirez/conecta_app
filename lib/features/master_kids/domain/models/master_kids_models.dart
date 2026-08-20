@@ -43,6 +43,7 @@ class PaymentTokenIssued {
     required this.secretShown,
     this.token,
     this.pin,
+    this.qrPayload,
   });
   final int authorizationId;
   final int paymentRequestId;
@@ -51,8 +52,18 @@ class PaymentTokenIssued {
   final String currency;
   final String? token;
   final String? pin;
+  final String? qrPayload;
   final DateTime expiresAt;
   final bool secretShown;
+
+  String? get displayQrPayload {
+    final payload = qrPayload?.trim();
+    if (payload != null && payload.isNotEmpty) return payload;
+    final value = token?.trim();
+    if (value == null || value.isEmpty) return null;
+    if (value.startsWith('ciervo://kids-auth/')) return value;
+    return 'ciervo://kids-auth/$value';
+  }
 
   factory PaymentTokenIssued.fromJson(Json json) => PaymentTokenIssued(
     authorizationId: integer(json['authorizationId']),
@@ -62,16 +73,35 @@ class PaymentTokenIssued {
     currency: json['currency']?.toString() ?? '',
     token: json['token']?.toString(),
     pin: json['pin']?.toString(),
+    qrPayload: json['qrPayload']?.toString(),
     expiresAt: utcDate(json['expiresAt']),
     secretShown: json['secretShown'] == true,
   );
 }
 
 class PaymentTokenValidateCommand {
-  const PaymentTokenValidateCommand({required this.token, required this.pin});
+  const PaymentTokenValidateCommand({
+    required this.token,
+    required this.pin,
+    this.idempotencyKey,
+    this.latitude,
+    this.longitude,
+  }) : assert(
+         (latitude == null) == (longitude == null),
+         'latitude y longitude deben enviarse juntas',
+       );
   final String token;
   final String pin;
-  Json toJson() => {'token': token, 'pin': pin};
+  final String? idempotencyKey;
+  final double? latitude;
+  final double? longitude;
+  Json toJson() => {
+    'token': token,
+    'pin': pin,
+    if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
+  };
 }
 
 class PaymentTokenValidation {
@@ -539,9 +569,21 @@ class KidLocation {
 }
 
 class SecondaryAdminCommand {
-  const SecondaryAdminCommand(this.secondaryUserId);
-  final int secondaryUserId;
-  Json toJson() => {'secondaryUserId': secondaryUserId};
+  const SecondaryAdminCommand({
+    required this.userId,
+    this.relationshipType = 1,
+    this.canApprovePayments = false,
+  });
+  final int userId;
+  final int relationshipType;
+  final bool canApprovePayments;
+  int get secondaryUserId => userId;
+  Json toJson() => {
+    'userId': userId,
+    'secondaryUserId': userId,
+    'relationshipType': relationshipType,
+    'canApprovePayments': canApprovePayments,
+  };
 }
 
 class KidsSecurityActionCommand {

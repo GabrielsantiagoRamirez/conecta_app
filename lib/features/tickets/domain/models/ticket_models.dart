@@ -39,6 +39,8 @@ class TicketEventSummary {
     this.currency,
     this.latitude,
     this.longitude,
+    this.distanceKm,
+    this.countryCode,
   });
 
   factory TicketEventSummary.fromJson(Map<String, dynamic> json) =>
@@ -63,6 +65,10 @@ class TicketEventSummary {
         currency: _nullableString(json['currency'] ?? json['moneda']) ?? 'COP',
         latitude: _doubleOrNull(json['latitude'] ?? json['lat']),
         longitude: _doubleOrNull(json['longitude'] ?? json['lng']),
+        distanceKm: _doubleOrNull(json['distanceKm'] ?? json['DistanceKm']),
+        countryCode: _nullableString(
+          json['countryCode'] ?? json['country'] ?? json['pais'],
+        ),
       );
 
   final String id;
@@ -77,6 +83,27 @@ class TicketEventSummary {
   final String? currency;
   final double? latitude;
   final double? longitude;
+  final double? distanceKm;
+  final String? countryCode;
+
+  String? get inferredCountryCode {
+    final explicit = countryCode?.trim().toUpperCase();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    switch (currency?.toUpperCase()) {
+      case 'CLP':
+        return 'CL';
+      case 'MXN':
+        return 'MX';
+      case 'PEN':
+        return 'PE';
+      case 'ARS':
+        return 'AR';
+      case 'COP':
+        return 'CO';
+      default:
+        return null;
+    }
+  }
 }
 
 class TicketType {

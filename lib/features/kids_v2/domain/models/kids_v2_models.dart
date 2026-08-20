@@ -307,24 +307,112 @@ class KidsRulesValidateRequest {
   Json toJson() => {'paymentSessionId': paymentSessionId};
 }
 
+class KidsShieldPreviewRequest {
+  const KidsShieldPreviewRequest({
+    required this.commerceId,
+    required this.amount,
+    required this.currency,
+    required this.latitude,
+    required this.longitude,
+  });
+  final int commerceId;
+  final double amount;
+  final String currency;
+  final double latitude;
+  final double longitude;
+  Json toJson() => {
+    'commerceId': commerceId,
+    'amount': amount,
+    'currency': currency,
+    'latitude': latitude,
+    'longitude': longitude,
+  };
+}
+
 class ShieldDecision {
   const ShieldDecision({
     required this.allowed,
     required this.requiresApproval,
     this.ruleMatched,
     this.reason,
+    this.displayMessage,
+    this.errorCode,
+    this.admissionReservation = false,
+    this.merchantActive = true,
+    this.affiliated = true,
+    this.ageAllowed = true,
+    this.scheduleAllowed = true,
+    this.categoryAllowed = true,
+    this.geoAllowed = true,
+    this.dailyLimitAvailable = true,
+    this.monthlyLimitAvailable = true,
+    this.balanceAvailable = true,
+    this.kidsAccountActive = true,
   });
   final bool allowed;
   final bool requiresApproval;
   final String? ruleMatched;
   final String? reason;
+  final String? displayMessage;
+  final String? errorCode;
+  final bool admissionReservation;
+  final bool merchantActive;
+  final bool affiliated;
+  final bool ageAllowed;
+  final bool scheduleAllowed;
+  final bool categoryAllowed;
+  final bool geoAllowed;
+  final bool dailyLimitAvailable;
+  final bool monthlyLimitAvailable;
+  final bool balanceAvailable;
+  final bool kidsAccountActive;
 
-  factory ShieldDecision.fromJson(Json json) => ShieldDecision(
-    allowed: json['allowed'] == true,
-    requiresApproval: json['requiresApproval'] == true,
-    ruleMatched: json['ruleMatched']?.toString(),
-    reason: json['reason']?.toString(),
-  );
+  bool get authorized => allowed;
+  bool get requiresParentApproval => requiresApproval;
+  bool get canRequest => allowed || requiresApproval;
+  bool get rejected => !canRequest;
+  bool get isCriticalRejection {
+    final code = errorCode?.toUpperCase() ?? '';
+    return code == 'AGE_RESTRICTED' ||
+        code == 'LOCK_SECURITY' ||
+        code.contains('LOCK');
+  }
+
+  String? get uiMessage {
+    final display = displayMessage?.trim();
+    if (display != null && display.isNotEmpty) return display;
+    return reason;
+  }
+
+  factory ShieldDecision.fromJson(Json json) {
+    bool flag(String key, {bool fallback = true}) {
+      final value = json[key];
+      if (value == null) return fallback;
+      return value == true;
+    }
+
+    return ShieldDecision(
+      allowed: json['authorized'] == true || json['allowed'] == true,
+      requiresApproval:
+          json['requiresParentApproval'] == true ||
+          json['requiresApproval'] == true,
+      ruleMatched: json['ruleMatched']?.toString(),
+      reason: json['reason']?.toString() ?? json['displayMessage']?.toString(),
+      displayMessage: json['displayMessage']?.toString(),
+      errorCode: json['errorCode']?.toString(),
+      admissionReservation: json['admissionReservation'] == true,
+      merchantActive: flag('merchantActive'),
+      affiliated: flag('affiliated'),
+      ageAllowed: flag('ageAllowed'),
+      scheduleAllowed: flag('scheduleAllowed'),
+      categoryAllowed: flag('categoryAllowed'),
+      geoAllowed: flag('geoAllowed'),
+      dailyLimitAvailable: flag('dailyLimitAvailable'),
+      monthlyLimitAvailable: flag('monthlyLimitAvailable'),
+      balanceAvailable: flag('balanceAvailable'),
+      kidsAccountActive: flag('kidsAccountActive'),
+    );
+  }
 }
 
 class KidSecurityAttemptRequest {
@@ -361,7 +449,12 @@ class PayForMeCommand {
     this.chatMessageId,
     this.bookingId,
     this.expiresAt,
-  });
+    this.latitude,
+    this.longitude,
+  }) : assert(
+         (latitude == null) == (longitude == null),
+         'latitude y longitude deben enviarse juntas',
+       );
   final int? payerUserId;
   final String? payerCiervoUserCode;
   final int? targetUserId;
@@ -375,21 +468,26 @@ class PayForMeCommand {
   final int? chatMessageId;
   final int? bookingId;
   final DateTime? expiresAt;
+  final double? latitude;
+  final double? longitude;
 
   Json toJson() => {
-    'payerUserId': payerUserId,
-    'payerCiervoUserCode': payerCiervoUserCode,
-    'targetUserId': targetUserId,
-    'businessId': businessId,
+    if (payerUserId != null) 'payerUserId': payerUserId,
+    if (payerCiervoUserCode != null && payerCiervoUserCode!.trim().isNotEmpty)
+      'payerCiervoUserCode': payerCiervoUserCode,
+    if (targetUserId != null) 'targetUserId': targetUserId,
+    if (businessId != null) 'businessId': businessId,
     'amount': amount,
     'currency': currency,
-    'description': description,
+    if (description != null) 'description': description,
     'purpose': purpose,
     'idempotencyKey': idempotencyKey,
-    'chatConversationId': chatConversationId,
-    'chatMessageId': chatMessageId,
-    'bookingId': bookingId,
-    'expiresAt': expiresAt?.toUtc().toIso8601String(),
+    if (chatConversationId != null) 'chatConversationId': chatConversationId,
+    if (chatMessageId != null) 'chatMessageId': chatMessageId,
+    if (bookingId != null) 'bookingId': bookingId,
+    if (expiresAt != null) 'expiresAt': expiresAt!.toUtc().toIso8601String(),
+    if (latitude != null) 'latitude': latitude,
+    if (longitude != null) 'longitude': longitude,
   };
 }
 
@@ -432,6 +530,7 @@ class PaymentRequest {
     this.expiresAt,
     this.receipt,
     this.checkoutUrl,
+    this.shield,
   });
   final int id;
   final int requesterUserId;
@@ -450,6 +549,7 @@ class PaymentRequest {
   final DateTime? expiresAt;
   final Json? receipt;
   final String? checkoutUrl;
+  final ShieldDecision? shield;
   PaymentRequestStatus? get status => PaymentRequestStatus.parse(statusCode);
 
   factory PaymentRequest.fromJson(Json json) => PaymentRequest(
@@ -472,6 +572,9 @@ class PaymentRequest {
     expiresAt: utcDateOrNull(json['expiresAt']),
     receipt: json['receipt'] == null ? null : jsonMap(json['receipt']),
     checkoutUrl: json['checkoutUrl']?.toString(),
+    shield: json['shield'] == null
+        ? null
+        : ShieldDecision.fromJson(jsonMap(json['shield'])),
   );
 }
 

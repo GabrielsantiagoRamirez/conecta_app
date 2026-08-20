@@ -36,21 +36,47 @@ void main() {
     });
   });
 
-  test('payment request carries idempotency in JSON body', () {
-    const command = PayForMeCommand(
-      payerUserId: 120,
-      businessId: 25,
-      amount: 28000,
-      currency: 'COP',
-      description: 'Entrada de cine',
-      idempotencyKey: 'payforme-install-uuid-0001',
-      chatConversationId: 44,
-    );
+  test(
+    'payment request carries idempotency, commerce and GPS in JSON body',
+    () {
+      const command = PayForMeCommand(
+        payerUserId: 120,
+        businessId: 25,
+        amount: 28000,
+        currency: 'COP',
+        description: 'Entrada de cine',
+        idempotencyKey: 'payforme-install-uuid-0001',
+        chatConversationId: 44,
+        latitude: 4.71,
+        longitude: -74.21,
+      );
 
-    final json = command.toJson();
-    expect(json['idempotencyKey'], 'payforme-install-uuid-0001');
-    expect(json['purpose'], 'PayForMe');
-    expect(json['amount'], 28000);
+      final json = command.toJson();
+      expect(json['idempotencyKey'], 'payforme-install-uuid-0001');
+      expect(json['purpose'], 'PayForMe');
+      expect(json['amount'], 28000);
+      expect(json['businessId'], 25);
+      expect(json['chatConversationId'], 44);
+      expect(json['latitude'], 4.71);
+      expect(json['longitude'], -74.21);
+      expect(json.containsKey('payerCiervoUserCode'), isFalse);
+    },
+  );
+
+  test('Shield preview DTO maps authorized and parent approval', () {
+    final decision = ShieldDecision.fromJson({
+      'authorized': false,
+      'requiresParentApproval': true,
+      'admissionReservation': true,
+      'displayMessage': 'El tutor debe aprobar',
+      'errorCode': null,
+    });
+
+    expect(decision.allowed, isFalse);
+    expect(decision.requiresApproval, isTrue);
+    expect(decision.canRequest, isTrue);
+    expect(decision.admissionReservation, isTrue);
+    expect(decision.uiMessage, 'El tutor debe aprobar');
   });
 
   test('realtime event preserves and tolerantly decodes payloadJson', () {
