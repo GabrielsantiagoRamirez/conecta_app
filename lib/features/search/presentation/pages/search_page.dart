@@ -9,7 +9,9 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../domain/entities/global_search_models.dart';
 import '../../domain/repositories/global_search_repository.dart';
-import '../cubit/global_search_cubit.dart';
+import '../bloc/global_search_bloc.dart';
+import '../bloc/global_search_event.dart';
+import '../bloc/global_search_state.dart';
 import '../global_search_navigation.dart';
 
 /// Buscador unificado: GET /api/search (personas, lugares, productos, etc.).
@@ -22,14 +24,14 @@ class SearchPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) {
-        final cubit = GlobalSearchCubit(
+        final cubit = GlobalSearchBloc(
           repository: getIt<GlobalSearchRepository>(),
           locationService: getIt<LocationService>(),
           initialQuery: initialQuery,
         );
         final q = initialQuery?.trim() ?? '';
         if (q.length >= 2) {
-          cubit.search(q);
+          cubit.add(GlobalSearchSearch(q));
         }
         return cubit;
       },
@@ -52,7 +54,7 @@ class _SearchViewState extends State<_SearchView> {
   void initState() {
     super.initState();
     _controller = TextEditingController(
-      text: context.read<GlobalSearchCubit>().state.query,
+      text: context.read<GlobalSearchBloc>().state.query,
     );
   }
 
@@ -63,13 +65,13 @@ class _SearchViewState extends State<_SearchView> {
   }
 
   void _submit() {
-    context.read<GlobalSearchCubit>().search(_controller.text);
+    context.read<GlobalSearchBloc>().add(GlobalSearchSearch(_controller.text));
   }
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<GlobalSearchCubit>().state;
-    final cubit = context.read<GlobalSearchCubit>();
+    final state = context.watch<GlobalSearchBloc>().state;
+    final cubit = context.read<GlobalSearchBloc>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Buscar')),
@@ -118,7 +120,8 @@ class _SearchViewState extends State<_SearchView> {
                             : 'Todo',
                       ),
                       selected: state.selectedType == null,
-                      onSelected: (_) => cubit.selectType(null),
+                      onSelected: (_) =>
+                          cubit.add(const GlobalSearchSelectType(null)),
                     ),
                     for (final type in const [
                       GlobalSearchItemType.person,
@@ -136,7 +139,7 @@ class _SearchViewState extends State<_SearchView> {
                               : type.chipLabel,
                         ),
                         selected: state.selectedType == type,
-                        onSelected: (_) => cubit.selectType(type),
+                        onSelected: (_) => cubit.add(GlobalSearchSelectType(type)),
                       ),
                   ],
                 ),
@@ -145,7 +148,8 @@ class _SearchViewState extends State<_SearchView> {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: cubit.searchNearby,
+                        onPressed: () =>
+                            cubit.add(const GlobalSearchSearchNearby()),
                         icon: const Icon(Icons.near_me_outlined),
                         label: const Text('Cerca de mí'),
                       ),
@@ -189,7 +193,9 @@ class _ResultsBody extends StatelessWidget {
       GlobalSearchStatus.failure => CiervoErrorState(
         title: 'No pudimos buscar',
         description: state.errorMessage ?? 'Intenta de nuevo.',
-        onRetry: () => context.read<GlobalSearchCubit>().search(state.query),
+        onRetry: () => context.read<GlobalSearchBloc>().add(
+          GlobalSearchSearch(state.query),
+        ),
       ),
       GlobalSearchStatus.empty => CiervoEmptyState(
         title: 'Sin resultados',

@@ -1,132 +1,38 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/device/device_installation_service.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../kid_me/data/kid_me_repository.dart';
-import '../../../kid_me/domain/entities/kid_me_profile.dart';
-import '../../../kids_v2/data/repositories/kids_v2_repositories.dart'
-    as kids_v2;
-import '../../../kids_v2/domain/models/kids_v2_models.dart' as kids_v2_models;
+import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
+import '../bloc/kid_wallet_bloc.dart';
 import '../widgets/kid_premium_wallet_dashboard.dart';
 
-class KidWalletPage extends StatefulWidget {
+class KidWalletPage extends StatelessWidget {
   const KidWalletPage({super.key});
 
   @override
-  State<KidWalletPage> createState() => _KidWalletPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KidWalletBloc(
+        getIt<KidMeRepository>(),
+        getIt<KidsRepository>(),
+      )..add(const KidWalletStarted()),
+      child: const _KidWalletView(),
+    );
+  }
 }
 
-class _KidWalletPageState extends State<KidWalletPage> {
-  final _repository = getIt<KidMeRepository>();
-  Map<String, dynamic>? _wallet;
-  KidMeProfile? _profile;
-  String? _typedName;
-  kids_v2_models.KidNfcStatus? _nfcStatus;
-  String? _deviceId;
-  String? _firebaseUid;
-  bool _showRegistrationIds = false;
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    final walletResult = await _repository.wallet();
-    final profileResult = await _repository.profile();
-    final typedRepository = getIt<kids_v2.KidsRepository>();
-    final typedSettingsResult = await typedRepository.settings();
-    final typedProfileResult = await typedRepository.profile();
-    final typedNfcResult = await typedRepository.nfcStatus();
-    final deviceId = await getIt<DeviceInstallationService>().deviceId();
-    final firebaseUid = FirebaseAuth.instance.currentUser?.uid;
-    final legacySettingsResult = await _repository.settings();
-
-    if (!mounted) return;
-
-    Map<String, dynamic>? settings;
-    typedSettingsResult.when(
-      success: (value) => settings = {
-        'wallet': value.rawWallet,
-        'spendingLimits': value.rawLimits,
-        'schedule': value.rawSchedule,
-        'categories': value.categories,
-        'geofences': value.geofences,
-      },
-      failure: (_) {
-        legacySettingsResult.when(
-          success: (value) => settings = value,
-          failure: (_) {},
-        );
-      },
-    );
-    typedProfileResult.when(
-      success: (value) => _typedName = value.name,
-      failure: (_) {},
-    );
-    typedNfcResult.when(
-      success: (value) => _nfcStatus = value,
-      failure: (error) => _error ??= UserErrorMessage.from(error),
-    );
-    _deviceId = deviceId;
-    _firebaseUid = firebaseUid;
-
-    walletResult.when(
-      success: (wallet) {
-        final mergedWallet = Map<String, dynamic>.from(wallet);
-        final settingsWallet = settings?['wallet'];
-        if (settingsWallet is Map) {
-          for (final entry in settingsWallet.entries) {
-            mergedWallet.putIfAbsent('${entry.key}', () => entry.value);
-          }
-        }
-        mergedWallet.putIfAbsent(
-          'spendingLimits',
-          () => settings?['spendingLimits'] ?? settings?['limits'],
-        );
-        mergedWallet.putIfAbsent(
-          'securityStatus',
-          () => settings?['securityStatus'] ?? settings?['shield'],
-        );
-        profileResult.when(
-          success: (profile) => setState(() {
-            _wallet = mergedWallet;
-            _profile = profile;
-            _loading = false;
-          }),
-          failure: (error) => setState(() {
-            _wallet = mergedWallet;
-            _profile = null;
-            _loading = false;
-            _error = UserErrorMessage.from(error);
-          }),
-        );
-      },
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
+class _KidWalletView extends StatelessWidget {
+  const _KidWalletView();
 
   double _num(dynamic value) =>
       value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
-  List<Map<String, dynamic>> _movements() {
-    final raw = _wallet?['lastMovements'];
+  List<Map<String, dynamic>> _movements(Map<String, dynamic>? wallet) {
+    final raw = wallet?['lastMovements'];
     if (raw is! List) return const [];
     return raw
         .whereType<Map>()
@@ -134,40 +40,41 @@ class _KidWalletPageState extends State<KidWalletPage> {
         .toList();
   }
 
-  String get _userName => _typedName?.trim().isNotEmpty == true
-      ? _typedName!
-      : _profile?.greetingName ?? 'amigo';
+  String _userName(KidWalletState state) =>
+      state.typedName?.trim().isNotEmpty == true
+      ? state.typedName!
+      : state.profile?.greetingName ?? 'amigo';
 
-  double get _availableBalance {
-    final available = _num(_wallet?['availableBalance']);
+  double _availableBalance(Map<String, dynamic>? wallet) {
+    final available = _num(wallet?['availableBalance']);
     if (available > 0) return available;
-    final balance = _num(_wallet?['balance']);
-    final held = _num(_wallet?['heldBalance']);
+    final balance = _num(wallet?['balance']);
+    final held = _num(wallet?['heldBalance']);
     return balance - held;
   }
 
-  double get _monthlyLimit {
-    final limits = _wallet?['spendingLimits'];
+  double _monthlyLimit(Map<String, dynamic>? wallet) {
+    final limits = wallet?['spendingLimits'];
     return _num(
-      _wallet?['monthlyLimit'] ??
-          _wallet?['monthlySpendingLimit'] ??
+      wallet?['monthlyLimit'] ??
+          wallet?['monthlySpendingLimit'] ??
           (limits is Map ? limits['monthlyLimit'] ?? limits['monthly'] : null),
     );
   }
 
-  double get _monthlySpent {
+  double _monthlySpent(Map<String, dynamic>? wallet) {
     return _num(
-      _wallet?['monthlySpent'] ??
-          _wallet?['spentThisMonth'] ??
-          _wallet?['monthSpent'],
+      wallet?['monthlySpent'] ??
+          wallet?['spentThisMonth'] ??
+          wallet?['monthSpent'],
     );
   }
 
-  bool? get _shieldLocked {
-    final security = _wallet?['securityStatus'];
+  bool? _shieldLocked(Map<String, dynamic>? wallet) {
+    final security = wallet?['securityStatus'];
     final raw =
-        _wallet?['status'] ??
-        _wallet?['securityState'] ??
+        wallet?['status'] ??
+        wallet?['securityState'] ??
         (security is Map ? security['status'] : null);
     if (raw == null || '$raw'.trim().isEmpty) return null;
     final status = '$raw'.toLowerCase();
@@ -180,8 +87,8 @@ class _KidWalletPageState extends State<KidWalletPage> {
     return null;
   }
 
-  bool get _needsNfcPreregistration {
-    final nfc = _nfcStatus;
+  bool _needsNfcPreregistration(KidWalletState state) {
+    final nfc = state.nfcStatus;
     if (nfc == null || nfc.enabled) return false;
     final status = nfc.status?.toLowerCase() ?? '';
     return status.isEmpty ||
@@ -192,28 +99,28 @@ class _KidWalletPageState extends State<KidWalletPage> {
         status.contains('reject');
   }
 
-  String _masked(String? value) {
+  String _masked(String? value, bool show) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'No disponible';
-    if (_showRegistrationIds || text.length <= 8) return text;
+    if (show || text.length <= 8) return text;
     return '${text.substring(0, 4)}••••${text.substring(text.length - 4)}';
   }
 
-  Future<void> _copyId(String? value, String label) async {
+  Future<void> _copyId(BuildContext context, String? value, String label) async {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
+    if (!context.mounted) return;
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text('$label copiado de forma segura.')));
   }
 
-  String get _cardLast4 {
-    final card = _wallet?['card'];
+  String _cardLast4(Map<String, dynamic>? wallet) {
+    final card = wallet?['card'];
     final raw =
-        _wallet?['cardLast4'] ??
-        _wallet?['last4'] ??
+        wallet?['cardLast4'] ??
+        wallet?['last4'] ??
         (card is Map ? card['last4'] ?? card['lastFour'] : null);
     final digits = '$raw'.replaceAll(RegExp(r'\D'), '');
     return digits.length >= 4 ? digits.substring(digits.length - 4) : '••••';
@@ -221,30 +128,39 @@ class _KidWalletPageState extends State<KidWalletPage> {
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<KidWalletBloc>().state;
+    final wallet = state.wallet;
+    final loading =
+        state.status == KidWalletStatus.initial ||
+        state.status == KidWalletStatus.loading;
     return Scaffold(
       appBar: AppBar(title: const Text('Mi wallet')),
-      body: _loading
+      body: loading
           ? const CiervoBrandLoader(message: 'Cargando tu wallet')
-          : _error != null && _wallet == null
+          : state.errorMessage != null && wallet == null
           ? CiervoErrorState(
               title: 'No pudimos cargar tu wallet',
-              description: _error!,
-              onRetry: _load,
+              description: state.errorMessage!,
+              onRetry: () => context.read<KidWalletBloc>().add(
+                const KidWalletStarted(),
+              ),
             )
           : Column(
               children: [
-                if (_nfcStatus != null)
+                if (state.nfcStatus != null)
                   ListTile(
                     key: const Key('kidNfcStatus'),
                     leading: const Icon(Icons.nfc),
                     title: Text(
-                      _nfcStatus!.enabled ? 'NFC habilitado' : 'NFC pendiente',
+                      state.nfcStatus!.enabled
+                          ? 'NFC habilitado'
+                          : 'NFC pendiente',
                     ),
                     subtitle: Text(
-                      _nfcStatus!.status ?? 'Esperando aprobación',
+                      state.nfcStatus!.status ?? 'Esperando aprobación',
                     ),
                   ),
-                if (_needsNfcPreregistration)
+                if (_needsNfcPreregistration(state))
                   Card(
                     margin: const EdgeInsets.symmetric(horizontal: 16),
                     child: Padding(
@@ -262,39 +178,53 @@ class _KidWalletPageState extends State<KidWalletPage> {
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Device ID'),
-                            subtitle: Text(_masked(_deviceId)),
+                            subtitle: Text(
+                              _masked(state.deviceId, state.showRegistrationIds),
+                            ),
                             trailing: IconButton(
                               tooltip: 'Copiar Device ID',
-                              onPressed: _deviceId == null
+                              onPressed: state.deviceId == null
                                   ? null
-                                  : () => _copyId(_deviceId, 'Device ID'),
+                                  : () => _copyId(
+                                      context,
+                                      state.deviceId,
+                                      'Device ID',
+                                    ),
                               icon: const Icon(Icons.copy),
                             ),
                           ),
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: const Text('Firebase UID'),
-                            subtitle: Text(_masked(_firebaseUid)),
+                            subtitle: Text(
+                              _masked(
+                                state.firebaseUid,
+                                state.showRegistrationIds,
+                              ),
+                            ),
                             trailing: IconButton(
                               tooltip: 'Copiar Firebase UID',
-                              onPressed: _firebaseUid == null
+                              onPressed: state.firebaseUid == null
                                   ? null
-                                  : () => _copyId(_firebaseUid, 'Firebase UID'),
+                                  : () => _copyId(
+                                      context,
+                                      state.firebaseUid,
+                                      'Firebase UID',
+                                    ),
                               icon: const Icon(Icons.copy),
                             ),
                           ),
                           TextButton.icon(
-                            onPressed: () => setState(
-                              () =>
-                                  _showRegistrationIds = !_showRegistrationIds,
+                            onPressed: () => context.read<KidWalletBloc>().add(
+                              const KidWalletToggleIds(),
                             ),
                             icon: Icon(
-                              _showRegistrationIds
+                              state.showRegistrationIds
                                   ? Icons.visibility_off
                                   : Icons.visibility,
                             ),
                             label: Text(
-                              _showRegistrationIds
+                              state.showRegistrationIds
                                   ? 'Ocultar identificadores'
                                   : 'Mostrar identificadores',
                             ),
@@ -305,17 +235,25 @@ class _KidWalletPageState extends State<KidWalletPage> {
                   ),
                 Expanded(
                   child: KidPremiumWalletDashboard(
-                    userName: _userName,
-                    balance: _availableBalance,
-                    heldBalance: _num(_wallet?['heldBalance']),
-                    currency: '${_wallet?['currency'] ?? 'COP'}',
-                    movements: _movements(),
-                    monthlySpent: _monthlySpent,
-                    monthlyLimit: _monthlyLimit,
-                    shieldLocked: _shieldLocked,
-                    cardLast4: _cardLast4,
-                    photoUrl: _profile?.photoUrl ?? '',
-                    onRefresh: _load,
+                    userName: _userName(state),
+                    balance: _availableBalance(wallet),
+                    heldBalance: _num(wallet?['heldBalance']),
+                    currency: '${wallet?['currency'] ?? 'COP'}',
+                    movements: _movements(wallet),
+                    monthlySpent: _monthlySpent(wallet),
+                    monthlyLimit: _monthlyLimit(wallet),
+                    shieldLocked: _shieldLocked(wallet),
+                    cardLast4: _cardLast4(wallet),
+                    photoUrl: state.profile?.photoUrl ?? '',
+                    firstName: state.profile?.firstName ?? '',
+                    lastName: state.profile?.lastName ?? '',
+                    username: state.profile?.username ?? '',
+                    ciervoUserCode: state.profile?.ciervoUserCode ?? '',
+                    cardKind: 'KIDS',
+                    cardStatus: '${wallet?['status'] ?? 'ACTIVA'}'.toUpperCase(),
+                    onRefresh: () async => context.read<KidWalletBloc>().add(
+                      const KidWalletStarted(),
+                    ),
                   ),
                 ),
               ],

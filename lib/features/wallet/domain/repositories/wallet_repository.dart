@@ -90,10 +90,20 @@ abstract interface class WalletRepository {
     required String cardUid,
     required String label,
     String? countryCode,
+    PhysicalNfcPurpose purpose = PhysicalNfcPurpose.pass,
+    int? childProfileId,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   });
   Future<Result<PhysicalNfcCard>> updatePhysicalNfcCard({
     required int id,
     required String label,
+    PhysicalNfcPurpose? purpose,
+    int? childProfileId,
   });
   Future<Result<void>> blockPhysicalNfcCard(int id);
   Future<Result<void>> unblockPhysicalNfcCard(int id);

@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/notifications/notifications_sync.dart';
 import '../../../../core/notifications/notification_deep_link.dart';
 import '../../../../core/permissions/app_permission_state.dart';
@@ -22,8 +21,9 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../domain/entities/app_notification.dart';
 import '../../domain/repositories/notifications_repository.dart';
-import '../cubit/notifications_cubit.dart';
-import '../cubit/notifications_state.dart';
+import '../bloc/notifications_bloc.dart';
+import '../bloc/notifications_state.dart';
+import '../../../friends/presentation/widgets/friend_request_actions.dart';
 
 class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key});
@@ -32,7 +32,8 @@ class NotificationsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) =>
-          NotificationsCubit(getIt<NotificationsRepository>())..load(),
+          NotificationsBloc(getIt<NotificationsRepository>())
+            ..add(const NotificationsLoad()),
       child: const _NotificationsView(),
     );
   }
@@ -48,19 +49,13 @@ class _NotificationsView extends StatefulWidget {
 class _NotificationsViewState extends State<_NotificationsView> {
   static const _filters = <String?, String>{
     null: 'Todas',
-    'Messages': 'Mensajes',
-    'Wallet': 'Wallet',
-    'Pagos': 'Pagos',
-    'Reservas': 'Reservas',
-    'Delivery': 'Delivery',
-    'Eventos': 'Eventos',
-    'Promociones': 'Promos',
-    'Recompensas': 'Recompensas',
-    'Seguridad': 'Seguridad',
-    'Sistema': 'Sistema',
+    'pagos': 'Pagos',
+    'chat': 'Chat',
+    'compras': 'Compras',
+    'seguridad': 'Seguridad',
   };
 
-  String? _category;
+  String? _inboxGroup;
   StreamSubscription<void>? _syncSubscription;
 
   @override
@@ -68,7 +63,9 @@ class _NotificationsViewState extends State<_NotificationsView> {
     super.initState();
     _syncSubscription = getIt<NotificationsSync>().onRefresh.listen((_) {
       if (!mounted) return;
-      context.read<NotificationsCubit>().load(category: _category);
+      context.read<NotificationsBloc>().add(
+        NotificationsLoad(inboxGroup: _inboxGroup),
+      );
     });
   }
 
@@ -96,7 +93,12 @@ class _NotificationsViewState extends State<_NotificationsView> {
         IconButton(
           tooltip: 'Marcar todas como leidas',
           onPressed: () async {
-            await context.read<NotificationsCubit>().markAllAsRead();
+            final bloc = context.read<NotificationsBloc>();
+            final pending = bloc.stream.firstWhere(
+              (state) => state.status != NotificationsStatus.actionLoading,
+            );
+            bloc.add(const NotificationsMarkAllAsRead());
+            await pending;
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -127,7 +129,9 @@ class _NotificationsViewState extends State<_NotificationsView> {
               ),
             );
             if (confirm == true && context.mounted) {
-              context.read<NotificationsCubit>().deleteAll();
+              context.read<NotificationsBloc>().add(
+                const NotificationsDeleteAll(),
+              );
             }
           },
           icon: const Icon(Icons.delete_sweep_outlined),
@@ -143,16 +147,16 @@ class _NotificationsViewState extends State<_NotificationsView> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
             children: _filters.entries.map((entry) {
-              final selected = _category == entry.key;
+              final selected = _inboxGroup == entry.key;
               return Padding(
                 padding: const EdgeInsets.only(right: AppSpacing.xs),
                 child: FilterChip(
                   label: Text(entry.value),
                   selected: selected,
                   onSelected: (_) {
-                    setState(() => _category = entry.key);
-                    context.read<NotificationsCubit>().load(
-                      category: entry.key,
+                    setState(() => _inboxGroup = entry.key);
+                    context.read<NotificationsBloc>().add(
+                      NotificationsLoad(inboxGroup: entry.key),
                     );
                   },
                   selectedColor: Theme.of(context).colorScheme.primaryContainer,
@@ -163,13 +167,21 @@ class _NotificationsViewState extends State<_NotificationsView> {
           ),
         ),
         Expanded(
-          child: BlocBuilder<NotificationsCubit, NotificationsState>(
+          child: BlocBuilder<NotificationsBloc, NotificationsState>(
             builder: (context, state) {
               return RefreshIndicator(
                 color: Theme.of(context).colorScheme.primary,
-                onRefresh: () => context.read<NotificationsCubit>().load(
-                  category: _category,
-                ),
+                onRefresh: () async {
+                  final bloc = context.read<NotificationsBloc>();
+                  final pending = bloc.stream.firstWhere(
+                    (next) =>
+                        next.status == NotificationsStatus.loaded ||
+                        next.status == NotificationsStatus.empty ||
+                        next.status == NotificationsStatus.failure,
+                  );
+                  bloc.add(NotificationsLoad(inboxGroup: _inboxGroup));
+                  await pending;
+                },
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   child: switch (state.status) {
@@ -178,14 +190,14 @@ class _NotificationsViewState extends State<_NotificationsView> {
                     NotificationsStatus.empty => const CiervoEmptyState(
                       title: 'Sin notificaciones',
                       description:
-                          'Aqui veras avisos de wallet, chat, delivery, reservas y seguridad.',
+                          'Aqui veras avisos de pagos, chat, compras, seguridad y viajes.',
                       icon: Icons.notifications_none,
                     ),
                     NotificationsStatus.failure => CiervoErrorState(
                       title: 'No pudimos cargar notificaciones',
                       description: state.errorMessage ?? 'Intenta nuevamente.',
-                      onRetry: () => context.read<NotificationsCubit>().load(
-                        category: _category,
+                      onRetry: () => context.read<NotificationsBloc>().add(
+                        NotificationsLoad(inboxGroup: _inboxGroup),
                       ),
                     ),
                     _ => ListView.separated(
@@ -204,8 +216,8 @@ class _NotificationsViewState extends State<_NotificationsView> {
                             child: const Icon(Icons.delete_outline),
                           ),
                           onDismissed: (_) => context
-                              .read<NotificationsCubit>()
-                              .deleteNotification(item.id),
+                              .read<NotificationsBloc>()
+                              .add(NotificationsDeleteNotification(item.id)),
                           child: InkWell(
                             onTap: () => _openNotification(context, item),
                             child: CiervoCard(
@@ -282,8 +294,10 @@ class _NotificationsViewState extends State<_NotificationsView> {
                                                   BorderRadius.circular(12),
                                             ),
                                             child: Text(
-                                              DisplayLabels.notificationPreference(
-                                                item.category ?? item.type!,
+                                              DisplayLabels.inboxGroup(
+                                                item.inboxGroup ??
+                                                    item.category ??
+                                                    item.type!,
                                               ),
                                               style: TextStyle(
                                                 color: Theme.of(
@@ -307,6 +321,22 @@ class _NotificationsViewState extends State<_NotificationsView> {
                                             height: 1.35,
                                           ),
                                         ),
+                                        if ((item.actionLabel ?? '')
+                                            .isNotEmpty) ...[
+                                          const SizedBox(
+                                            height: AppSpacing.xxs,
+                                          ),
+                                          Text(
+                                            item.actionLabel!,
+                                            style: TextStyle(
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.primary,
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
                                         if (item.date != null) ...[
                                           const SizedBox(
                                             height: AppSpacing.xxs,
@@ -321,6 +351,8 @@ class _NotificationsViewState extends State<_NotificationsView> {
                                             ),
                                           ),
                                         ],
+                                        if (FriendRequestActions.matches(item))
+                                          FriendRequestActions(item: item),
                                       ],
                                     ),
                                   ),
@@ -417,7 +449,7 @@ Future<void> _openNotification(
   AppNotification item,
 ) async {
   if (!item.isRead) {
-    context.read<NotificationsCubit>().markAsRead(item.id);
+    context.read<NotificationsBloc>().add(NotificationsMarkAsRead(item.id));
   }
   final handled = NotificationDeepLink.open(context, item);
   if (!handled && context.mounted) {
@@ -498,181 +530,114 @@ class _NotificationDetailPage extends StatelessWidget {
   }
 }
 
-class NotificationPreferencesPage extends StatefulWidget {
+class NotificationPreferencesPage extends StatelessWidget {
   const NotificationPreferencesPage({super.key});
 
   @override
-  State<NotificationPreferencesPage> createState() =>
-      _NotificationPreferencesPageState();
-}
-
-class _NotificationPreferencesPageState
-    extends State<NotificationPreferencesPage> {
-  late Future<List<_NotificationChannelPref>> _preferences;
-  final _channels = <_NotificationChannelPref>[];
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _preferences = _load();
-  }
-
-  Future<List<_NotificationChannelPref>> _load() async {
-    final result = await getIt<NotificationsRepository>().preferences();
-    return result.when(
-      success: (value) {
-        _channels
-          ..clear()
-          ..addAll(_parseChannels(value));
-        return List<_NotificationChannelPref>.from(_channels);
-      },
-      failure: (error) => throw error,
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          NotificationsBloc(getIt<NotificationsRepository>())
+            ..add(const NotificationsLoadPreferences()),
+      child: const _NotificationPreferencesView(),
     );
   }
+}
+
+class _NotificationPreferencesView extends StatelessWidget {
+  const _NotificationPreferencesView();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Preferencias')),
-    body: FutureBuilder<List<_NotificationChannelPref>>(
-      future: _preferences,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoLoadingState();
-        }
-        if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: CiervoErrorState(
-              title: 'No pudimos cargar preferencias',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(() => _preferences = _load()),
-            ),
-          );
-        }
-        if (_channels.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
-            child: CiervoEmptyState(
-              title: 'Sin preferencias disponibles',
-              description:
-                  'Aún no hay canales de notificación configurados para tu cuenta.',
-              icon: Icons.tune,
-            ),
-          );
-        }
-        return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.xxl,
-          ),
-          itemCount: _channels.length + 1,
-          separatorBuilder: (_, _) =>
-              const SizedBox(height: CiervoPageLayout.cardGap),
-          itemBuilder: (context, index) {
-            if (index == _channels.length) {
-              return FilledButton.icon(
-                onPressed: _saving ? null : _save,
-                icon: const Icon(Icons.save_outlined),
-                label: Text(_saving ? 'Guardando…' : 'Guardar preferencias'),
+  Widget build(BuildContext context) {
+    return BlocListener<NotificationsBloc, NotificationsState>(
+      listenWhen: (previous, next) =>
+          previous.preferencesNoticeSeq != next.preferencesNoticeSeq,
+      listener: (context, state) {
+        final notice = state.preferencesNotice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Preferencias')),
+        body: BlocBuilder<NotificationsBloc, NotificationsState>(
+          builder: (context, state) {
+            if (state.preferencesLoading) return const CiervoLoadingState();
+            if (state.preferencesError != null) {
+              return Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: CiervoErrorState(
+                  title: 'No pudimos cargar preferencias',
+                  description: state.preferencesError!,
+                  onRetry: () => context.read<NotificationsBloc>().add(
+                    const NotificationsLoadPreferences(),
+                  ),
+                ),
               );
             }
-            final channel = _channels[index];
-            return CiervoCard(
-              padding: CiervoPageLayout.compactCardPadding,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(channel.name),
-                subtitle: channel.description == null
-                    ? null
-                    : Text(channel.description!),
-                value: channel.enabled,
-                onChanged: channel.configurable
-                    ? (value) => setState(() => channel.enabled = value)
-                    : null,
+            if (state.channels.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: CiervoEmptyState(
+                  title: 'Sin preferencias disponibles',
+                  description:
+                      'Aún no hay canales de notificación configurados para tu cuenta.',
+                  icon: Icons.tune,
+                ),
+              );
+            }
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.xxl,
               ),
+              itemCount: state.channels.length + 1,
+              separatorBuilder: (_, _) =>
+                  const SizedBox(height: CiervoPageLayout.cardGap),
+              itemBuilder: (context, index) {
+                if (index == state.channels.length) {
+                  return FilledButton.icon(
+                    onPressed: state.preferencesSaving
+                        ? null
+                        : () => context.read<NotificationsBloc>().add(
+                            const NotificationsSavePreferences(),
+                          ),
+                    icon: const Icon(Icons.save_outlined),
+                    label: Text(
+                      state.preferencesSaving
+                          ? 'Guardando…'
+                          : 'Guardar preferencias',
+                    ),
+                  );
+                }
+                final channel = state.channels[index];
+                return CiervoCard(
+                  padding: CiervoPageLayout.compactCardPadding,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(channel.name),
+                    subtitle: channel.description == null
+                        ? null
+                        : Text(channel.description!),
+                    value: channel.enabled,
+                    onChanged: channel.configurable
+                        ? (value) => context.read<NotificationsBloc>().add(
+                            NotificationsSetChannelEnabled(
+                              code: channel.code,
+                              enabled: value,
+                            ),
+                          )
+                        : null,
+                  ),
+                );
+              },
             );
           },
-        );
-      },
-    ),
-  );
-
-  Future<void> _save() async {
-    setState(() => _saving = true);
-    final payload = {
-      'channels': _channels
-          .map((channel) => {'code': channel.code, 'enabled': channel.enabled})
-          .toList(),
-    };
-    final result = await getIt<NotificationsRepository>().updatePreferences(
-      payload,
-    );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    result.when(
-      success: (_) => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Preferencias actualizadas.')),
-      ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
-  }
-}
-
-class _NotificationChannelPref {
-  _NotificationChannelPref({
-    required this.code,
-    required this.name,
-    required this.enabled,
-    this.description,
-    this.configurable = true,
-  });
-
-  final String code;
-  final String name;
-  bool enabled;
-  final String? description;
-  final bool configurable;
-}
-
-List<_NotificationChannelPref> _parseChannels(Map<String, dynamic> source) {
-  final raw = source['channels'];
-  if (raw is List) {
-    return raw
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .map(
-          (item) => _NotificationChannelPref(
-            code: '${item['code'] ?? ''}',
-            name: '${item['name'] ?? item['code'] ?? 'Canal'}',
-            enabled: item['enabled'] == true,
-            description: item['description']?.toString(),
-            configurable: item['configurable'] != false,
-          ),
-        )
-        .where((channel) => channel.code.isNotEmpty)
-        .toList();
-  }
-  return _boolMap(source).entries
-      .map(
-        (entry) => _NotificationChannelPref(
-          code: entry.key,
-          name: DisplayLabels.notificationPreference(entry.key),
-          enabled: entry.value,
         ),
-      )
-      .toList();
-}
-
-Map<String, bool> _boolMap(Map<String, dynamic> source) {
-  final result = <String, bool>{};
-  for (final entry in source.entries) {
-    final value = entry.value;
-    if (value is bool) result[entry.key] = value;
+      ),
+    );
   }
-  return result;
 }

@@ -1,6 +1,6 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// Canales Android alineados con FcmPushService del backend.
+/// Canales Android alineados con FcmPushService / NotificationCatalog.
 abstract final class CiervoNotificationChannels {
   static const messages = 'ciervo_messages';
   static const wallet = 'ciervo_wallet';
@@ -12,8 +12,35 @@ abstract final class CiervoNotificationChannels {
   static const recompensas = 'ciervo_recompensas';
   static const seguridad = 'ciervo_seguridad';
   static const sistema = 'ciervo_sistema';
+  static const alerts = 'ciervo_alerts';
 
   static const brandColor = 0xFFD4AF37;
+  static const exclusiveSound = 'ciervo';
+
+  static bool usesExclusiveSound({
+    required String? sound,
+    required String? exclusiveSoundFlag,
+  }) {
+    final exclusive = (exclusiveSoundFlag ?? '').toLowerCase();
+    if (exclusive == 'true' || exclusive == '1') return true;
+    return (sound ?? '').trim().toLowerCase() == exclusiveSound;
+  }
+
+  static String resolveAndroidChannelId({
+    String? androidChannelId,
+    String? category,
+    String? type,
+    bool exclusive = false,
+  }) {
+    final requested = (androidChannelId ?? '').trim();
+    if (requested.isNotEmpty) {
+      if (requested == 'ubitt_trips' || requested == 'ciervo_ubitt') {
+        return sistema;
+      }
+      return requested;
+    }
+    return exclusive ? alerts : channelForCategory(category ?? type);
+  }
 
   static String channelForCategory(String? category) {
     final normalized = (category ?? '').toLowerCase();
@@ -32,87 +59,88 @@ abstract final class CiervoNotificationChannels {
     };
   }
 
-  static String soundForCategory(String? category) {
-    final normalized = (category ?? '').toLowerCase();
-    if (normalized.contains('seguridad') || normalized.contains('security')) {
-      return 'security_alert';
+  static AndroidNotificationSound? soundForChannel({
+    required String channelId,
+    required bool exclusive,
+  }) {
+    if (exclusive || channelId == alerts) {
+      return const RawResourceAndroidNotificationSound(exclusiveSound);
     }
-    if (normalized.contains('recompensa') || normalized.contains('reward')) {
-      return 'achievement';
-    }
-    if (normalized.contains('wallet') ||
-        normalized.contains('pago') ||
-        normalized.contains('payment')) {
-      return 'payment_elegant';
-    }
-    if (normalized.contains('message') || normalized.contains('chat')) {
-      return 'message_short';
-    }
-    return 'message_short';
+    return null;
   }
 
-  static List<AndroidNotificationChannel> androidChannels() => const [
-    AndroidNotificationChannel(
-      messages,
-      'Mensajes',
-      description: 'Nuevos mensajes y chat',
-      importance: Importance.high,
-    ),
-    AndroidNotificationChannel(
-      wallet,
-      'Wallet',
-      description: 'Saldo, recargas y tarjeta',
-      importance: Importance.high,
-    ),
-    AndroidNotificationChannel(
-      pagos,
-      'Pagos',
-      description: 'Pagos, transferencias y cobros',
-      importance: Importance.high,
-    ),
-    AndroidNotificationChannel(
-      reservas,
-      'Reservas',
-      description: 'Reservas y recordatorios',
-      importance: Importance.defaultImportance,
-    ),
-    AndroidNotificationChannel(
-      delivery,
-      'Delivery',
-      description: 'Pedidos y domiciliarios',
-      importance: Importance.high,
-    ),
-    AndroidNotificationChannel(
-      eventos,
-      'Eventos',
-      description: 'Entradas y eventos',
-      importance: Importance.defaultImportance,
-    ),
-    AndroidNotificationChannel(
-      promociones,
-      'Promociones',
-      description: 'Cupones y ofertas',
-      importance: Importance.defaultImportance,
-    ),
-    AndroidNotificationChannel(
-      recompensas,
-      'Recompensas',
-      description: 'Puntos e insignias',
-      importance: Importance.defaultImportance,
-    ),
-    AndroidNotificationChannel(
-      seguridad,
-      'Seguridad',
-      description: 'Alertas de cuenta',
-      importance: Importance.max,
-    ),
-    AndroidNotificationChannel(
-      sistema,
-      'Sistema',
-      description: 'Actualizaciones de CIERVO CLUB',
-      importance: Importance.defaultImportance,
-    ),
-  ];
+  static List<AndroidNotificationChannel> androidChannels() {
+    AndroidNotificationChannel channel(
+      String id,
+      String name,
+      String description, {
+      Importance importance = Importance.high,
+      bool exclusive = false,
+    }) {
+      final sound = soundForChannel(channelId: id, exclusive: exclusive);
+      return AndroidNotificationChannel(
+        id,
+        name,
+        description: description,
+        importance: importance,
+        playSound: true,
+        enableVibration: true,
+        sound: sound,
+      );
+    }
+
+    return [
+      channel(messages, 'Mensajes', 'Nuevos mensajes y chat', exclusive: true),
+      channel(wallet, 'Wallet', 'Saldo, recargas y tarjeta'),
+      channel(pagos, 'Pagos', 'Pagos, transferencias y cobros', exclusive: true),
+      channel(
+        reservas,
+        'Reservas',
+        'Reservas y recordatorios',
+        importance: Importance.defaultImportance,
+      ),
+      channel(delivery, 'Delivery', 'Pedidos y domiciliarios'),
+      channel(
+        eventos,
+        'Eventos',
+        'Entradas y eventos',
+        importance: Importance.defaultImportance,
+      ),
+      channel(
+        promociones,
+        'Promociones',
+        'Cupones y ofertas',
+        importance: Importance.defaultImportance,
+        exclusive: true,
+      ),
+      channel(
+        recompensas,
+        'Recompensas',
+        'Puntos e insignias',
+        importance: Importance.defaultImportance,
+      ),
+      channel(
+        seguridad,
+        'Seguridad',
+        'Alertas de cuenta',
+        importance: Importance.max,
+        exclusive: true,
+      ),
+      channel(
+        sistema,
+        'Sistema',
+        'Actualizaciones de CIERVO CLUB',
+        importance: Importance.defaultImportance,
+      ),
+      channel(
+        alerts,
+        'Alertas Ciervo',
+        'Avisos con sonido Ciervo',
+        importance: Importance.max,
+        exclusive: true,
+      ),
+    ];
+  }
 
   static String labelForChannel(String channelId) => switch (channelId) {
     messages => 'Mensajes',
@@ -124,6 +152,7 @@ abstract final class CiervoNotificationChannels {
     promociones => 'Promociones',
     recompensas => 'Recompensas',
     seguridad => 'Seguridad',
+    alerts => 'Alertas Ciervo',
     _ => 'Sistema',
   };
 
@@ -137,6 +166,7 @@ abstract final class CiervoNotificationChannels {
     promociones => 'Cupones y ofertas',
     recompensas => 'Puntos e insignias',
     seguridad => 'Alertas de cuenta',
+    alerts => 'Avisos con sonido Ciervo',
     _ => 'Actualizaciones de CIERVO CLUB',
   };
 }

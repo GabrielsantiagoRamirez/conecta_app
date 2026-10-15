@@ -15,9 +15,27 @@ class DismissKeyboardScope extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: dismissKeyboard,
+      onTap: _dismissIfTapIsOutsideField,
       behavior: HitTestBehavior.translucent,
       child: child,
     );
   }
+}
+
+void _dismissIfTapIsOutsideField() {
+  final focused = FocusManager.instance.primaryFocus;
+  if (focused == null || !focused.hasFocus) return;
+  final ctx = focused.context;
+  if (ctx is Element && _elementTreeHasEditable(ctx)) return;
+  focused.unfocus();
+}
+
+bool _elementTreeHasEditable(Element root) {
+  if (root.widget is EditableText) return true;
+  var found = false;
+  root.visitChildren((child) {
+    if (found) return;
+    if (_elementTreeHasEditable(child)) found = true;
+  });
+  return found;
 }

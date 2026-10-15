@@ -207,7 +207,6 @@ int? _categoryId(String? value) {
     'discotecas' || 'discoteca' => 104,
     'licorerias' || 'licoreria' => 105,
     'farmacias' || 'farmacia' => 106,
-    'turismo' => 107,
     'transporte' => 108,
     _ => null,
   };

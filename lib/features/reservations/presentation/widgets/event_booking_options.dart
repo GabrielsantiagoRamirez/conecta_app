@@ -1,43 +1,46 @@
-// ignore_for_file: curly_braces_in_flow_control_structures
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../data/booking_repository.dart';
 import '../../domain/entities/booking.dart';
+import '../bloc/event_booking_options_bloc.dart';
+import '../bloc/event_booking_options_state.dart';
 
 class EventBookingOptions extends StatelessWidget {
   const EventBookingOptions({required this.eventId, super.key});
+
   final int eventId;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<EventBookingOption>>(
-    future: getIt<BookingRepository>()
-        .getEventOptions(eventId)
-        .then(
-          (result) => result.when(
-            success: (value) => value,
-            failure: (error) => throw error,
-          ),
-        ),
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError)
-        return Text(UserErrorMessage.from(snapshot.error!));
-      final options = snapshot.data ?? const [];
-      if (options.isEmpty) {
-        return const Text('No hay opciones disponibles para este evento.');
-      }
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: options.map(_BookingOptionCard.new).toList(),
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          EventBookingOptionsBloc(getIt<BookingRepository>())
+            ..add(EventBookingOptionsLoad(eventId)),
+      child: BlocBuilder<EventBookingOptionsBloc, EventBookingOptionsState>(
+        builder: (context, state) {
+          return switch (state.status) {
+            EventBookingOptionsStatus.initial ||
+            EventBookingOptionsStatus.loading => const Center(
+              child: CircularProgressIndicator(),
+            ),
+            EventBookingOptionsStatus.failure => Text(
+              state.errorMessage ?? 'Intenta nuevamente.',
+            ),
+            EventBookingOptionsStatus.empty => const Text(
+              'No hay opciones disponibles para este evento.',
+            ),
+            EventBookingOptionsStatus.loaded => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: state.options.map(_BookingOptionCard.new).toList(),
+            ),
+          };
+        },
+      ),
+    );
+  }
 }
 
 class _BookingOptionCard extends StatelessWidget {

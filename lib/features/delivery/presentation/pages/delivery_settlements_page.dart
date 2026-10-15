@@ -1,76 +1,67 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
-import '../../domain/entities/delivery_models.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/delivery_settlements_bloc.dart';
 
-class DeliverySettlementsPage extends StatefulWidget {
+class DeliverySettlementsPage extends StatelessWidget {
   const DeliverySettlementsPage({super.key});
 
   @override
-  State<DeliverySettlementsPage> createState() =>
-      _DeliverySettlementsPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) =>
+        DeliverySettlementsBloc(getIt<DeliveryRepository>())
+          ..add(DeliverySettlementsStarted()),
+    child: const _DeliverySettlementsView(),
+  );
 }
 
-class _DeliverySettlementsPageState extends State<DeliverySettlementsPage> {
-  List<DeliverySettlement> _items = const [];
-  bool _loading = true;
-  String? _error;
+class _DeliverySettlementsView extends StatelessWidget {
+  const _DeliverySettlementsView();
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await getIt<DeliveryRepository>().settlements();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Mis liquidaciones')),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: _items.isEmpty
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mis liquidaciones')),
+      body: BlocBuilder<DeliverySettlementsBloc, DeliverySettlementsState>(
+        builder: (context, state) {
+          if (state.showSpinner) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return RefreshIndicator(
+            onRefresh: () {
+              final completer = Completer<void>();
+              context.read<DeliverySettlementsBloc>().add(
+                DeliverySettlementsStarted(completer: completer),
+              );
+              return completer.future;
+            },
+            child: state.items.isEmpty
                 ? ListView(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     children: [
                       CiervoEmptyState(
                         title: 'Sin liquidaciones',
-                        description: _error ?? 'Tus ganancias apareceran aqui.',
+                        description:
+                            state.errorMessage ??
+                            'Tus ganancias apareceran aqui.',
                         icon: Icons.payments_outlined,
                       ),
                     ],
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.all(AppSpacing.lg),
-                    itemCount: _items.length,
+                    itemCount: state.items.length,
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: AppSpacing.md),
                     itemBuilder: (context, index) {
-                      final item = _items[index];
+                      final item = state.items[index];
                       return CiervoCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,6 +83,9 @@ class _DeliverySettlementsPageState extends State<DeliverySettlementsPage> {
                       );
                     },
                   ),
-          ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }

@@ -14,7 +14,8 @@ import '../../../../core/utils/input_validators.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../cubit/firebase_auth_cubit.dart';
+import '../bloc/firebase_auth_bloc.dart';
+import '../bloc/firebase_auth_event.dart';
 import '../cubit/firebase_auth_state.dart';
 import '../widgets/auth_sms_code_field.dart';
 
@@ -29,7 +30,7 @@ class PasswordRecoveryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => FirebaseAuthCubit(
+      create: (_) => FirebaseAuthBloc(
         getIt<AuthRepository>(),
         getIt<FirebaseAuthService>(),
         getIt<LocationService>(),
@@ -114,9 +115,11 @@ class _PasswordRecoveryViewState extends State<_PasswordRecoveryView> {
       _error = null;
     });
 
-    final result = await context
-        .read<FirebaseAuthCubit>()
-        .requestPasswordRecovery(_emailController.text);
+    final event = FirebaseAuthRequestPasswordRecoveryRequested(
+      _emailController.text,
+    );
+    context.read<FirebaseAuthBloc>().add(event);
+    final result = await event.result;
 
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -164,12 +167,14 @@ class _PasswordRecoveryViewState extends State<_PasswordRecoveryView> {
       _error = null;
     });
 
-    final cubit = context.read<FirebaseAuthCubit>();
-    final recovered = await cubit.recoverPassword(
+    final bloc = context.read<FirebaseAuthBloc>();
+    final recoverEvent = FirebaseAuthRecoverPasswordRequested(
       email: _emailController.text,
       code: code,
       newPassword: _passwordController.text,
     );
+    bloc.add(recoverEvent);
+    final recovered = await recoverEvent.result;
 
     if (!mounted) return;
     if (!recovered.success) {
@@ -180,10 +185,12 @@ class _PasswordRecoveryViewState extends State<_PasswordRecoveryView> {
       return;
     }
 
-    final loggedIn = await cubit.loginWithEmail(
+    final loginEvent = FirebaseAuthLoginWithEmailRequested(
       email: _emailController.text.trim(),
       password: _passwordController.text,
     );
+    bloc.add(loginEvent);
+    final loggedIn = await loginEvent.result;
 
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -206,7 +213,7 @@ class _PasswordRecoveryViewState extends State<_PasswordRecoveryView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocListener<FirebaseAuthCubit, FirebaseAuthState>(
+    return BlocListener<FirebaseAuthBloc, FirebaseAuthState>(
       listener: (context, state) {
         if (state.errorMessage != null && state.errorMessage!.isNotEmpty) {
           setState(() => _error = state.errorMessage);

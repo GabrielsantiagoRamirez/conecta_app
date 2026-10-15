@@ -1,220 +1,187 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/notifications/notifications_sync.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../../chat/domain/entities/chat_conversation.dart';
 import '../../../kids/data/dtos/child_profile_dto.dart';
 import '../../data/family_chat_repository.dart';
 import '../../domain/entities/family_member.dart';
+import '../bloc/family_chat_bloc.dart';
 import 'family_conversation_page.dart';
 
-class FamilyChatPage extends StatefulWidget {
+class FamilyChatPage extends StatelessWidget {
   const FamilyChatPage({this.childId, super.key});
   final String? childId;
 
   @override
-  State<FamilyChatPage> createState() => _FamilyChatPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => FamilyChatBloc(getIt<FamilyChatRepository>())
+        ..add(const FamilyChatStarted()),
+      child: _FamilyChatView(childId: childId),
+    );
+  }
 }
 
-class _FamilyChatPageState extends State<FamilyChatPage> {
-  final _repository = getIt<FamilyChatRepository>();
-  List<ChatConversation> _items = const [];
-  String? _error;
-  bool _loading = true;
-  StreamSubscription<void>? _syncSubscription;
+class _FamilyChatView extends StatelessWidget {
+  const _FamilyChatView({required this.childId});
+
+  final String? childId;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-    _syncSubscription = getIt<NotificationsSync>().onRefresh.listen((_) {
-      if (!mounted) return;
-      _load(silent: true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _syncSubscription?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _load({bool silent = false}) async {
-    if (!silent) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    final result = await _repository.conversations();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items;
-        _loading = false;
-      }),
-      failure: (error) {
-        if (silent) return;
-        setState(() {
-          _error = UserErrorMessage.from(error);
-          _loading = false;
-        });
+  Widget build(BuildContext context) {
+    return BlocConsumer<FamilyChatBloc, FamilyChatState>(
+      listenWhen: (previous, current) =>
+          previous.noticeSeq != current.noticeSeq ||
+          previous.pickerSeq != current.pickerSeq ||
+          previous.created != current.created,
+      listener: (context, state) async {
+        final created = state.created;
+        if (created != null) {
+          context.read<FamilyChatBloc>().add(const FamilyChatClearCreated());
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => FamilyConversationPage(conversation: created),
+            ),
+          );
+          if (!context.mounted) return;
+          context.read<FamilyChatBloc>().add(const FamilyChatStarted());
+          return;
+        }
+        if (state.pickerReady) {
+          final selection = await showModalBottomSheet<_FamilyChatSelection>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            builder: (context) => _FamilyChatPickerSheet(
+              members: state.members,
+              children: state.children,
+              initialChildId: childId,
+            ),
+          );
+          if (!context.mounted) return;
+          context.read<FamilyChatBloc>().add(const FamilyChatClearCreated());
+          if (selection == null) return;
+          context.read<FamilyChatBloc>().add(
+            FamilyChatCreate(
+              childId: selection.childId,
+              participantUserId: selection.member.userId,
+            ),
+          );
+          return;
+        }
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
       },
-    );
-  }
-
-  Future<void> _create() async {
-    final membersResult = await _repository.members();
-    final childrenResult = await _repository.children();
-    if (!mounted) return;
-
-    final members = membersResult.when(
-      success: (value) => value,
-      failure: (_) => const <FamilyMember>[],
-    );
-    final children = childrenResult.when(
-      success: (value) => value,
-      failure: (_) => const <ChildProfileDto>[],
-    );
-
-    if (members.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No encontramos familiares disponibles para iniciar un chat.',
+      builder: (context, state) {
+        final loading =
+            state.status == FamilyChatStatus.initial ||
+            state.status == FamilyChatStatus.loading;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Chat familiar')),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => context.read<FamilyChatBloc>().add(
+              const FamilyChatLoadPicker(),
+            ),
+            icon: const Icon(Icons.add_comment_outlined),
+            label: const Text('Nueva conversación'),
           ),
-        ),
-      );
-      return;
-    }
-
-    final selection = await showModalBottomSheet<_FamilyChatSelection>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => _FamilyChatPickerSheet(
-        members: members,
-        children: children,
-        initialChildId: widget.childId,
-      ),
-    );
-    if (selection == null || !mounted) return;
-
-    final result = await _repository.create(
-      childId: selection.childId,
-      participantUserId: selection.member.userId,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (conversation) async {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => FamilyConversationPage(conversation: conversation),
+          body: RefreshIndicator(
+            onRefresh: () async => context.read<FamilyChatBloc>().add(
+              const FamilyChatStarted(),
+            ),
+            child: loading
+                ? ListView(children: const [CiervoLoadingState(itemCount: 4)])
+                : state.errorMessage != null
+                ? ListView(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: [
+                      CiervoErrorState(
+                        title: 'No pudimos cargar el chat familiar',
+                        description: state.errorMessage!,
+                        onRetry: () => context.read<FamilyChatBloc>().add(
+                          const FamilyChatStarted(),
+                        ),
+                      ),
+                    ],
+                  )
+                : state.items.isEmpty
+                ? ListView(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: const [
+                      CiervoEmptyState(
+                        title: 'Sin conversaciones familiares',
+                        description:
+                            'Inicia una conversación entre tutores para coordinar el cuidado de tus menores.',
+                        icon: Icons.family_restroom,
+                      ),
+                    ],
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    itemCount: state.items.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (context, index) {
+                      final item = state.items[index];
+                      final hasUnread = item.unreadCount > 0;
+                      final preview =
+                          item.lastMessage?.trim() ??
+                          'Conversación entre tutores';
+                      return ListTile(
+                        tileColor: hasUnread
+                            ? Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer
+                                  .withValues(alpha: 0.12)
+                            : null,
+                        leading: const CircleAvatar(
+                          child: Icon(Icons.family_restroom),
+                        ),
+                        title: Text(
+                          item.title,
+                          style: hasUnread
+                              ? Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w700)
+                              : null,
+                        ),
+                        subtitle: Text(
+                          preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: hasUnread
+                              ? Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600)
+                              : null,
+                        ),
+                        trailing: item.unreadCount > 0
+                            ? Badge(label: Text('${item.unreadCount}'))
+                            : const Icon(Icons.chevron_right),
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  FamilyConversationPage(conversation: item),
+                            ),
+                          );
+                          if (!context.mounted) return;
+                          context.read<FamilyChatBloc>().add(
+                            const FamilyChatStarted(),
+                          );
+                        },
+                      );
+                    },
+                  ),
           ),
         );
-        await _load();
       },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Chat familiar')),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _create,
-      icon: const Icon(Icons.add_comment_outlined),
-      label: const Text('Nueva conversación'),
-    ),
-    body: RefreshIndicator(
-      onRefresh: _load,
-      child: _loading
-          ? ListView(children: const [CiervoLoadingState(itemCount: 4)])
-          : _error != null
-          ? ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                CiervoErrorState(
-                  title: 'No pudimos cargar el chat familiar',
-                  description: _error!,
-                  onRetry: _load,
-                ),
-              ],
-            )
-          : _items.isEmpty
-          ? ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: const [
-                CiervoEmptyState(
-                  title: 'Sin conversaciones familiares',
-                  description:
-                      'Inicia una conversación entre tutores para coordinar el cuidado de tus menores.',
-                  icon: Icons.family_restroom,
-                ),
-              ],
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              itemCount: _items.length,
-              separatorBuilder: (_, _) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final item = _items[index];
-                final hasUnread = item.unreadCount > 0;
-                final preview =
-                    item.lastMessage?.trim() ?? 'Conversación entre tutores';
-                return ListTile(
-                  tileColor: hasUnread
-                      ? Theme.of(
-                          context,
-                        ).colorScheme.primaryContainer.withValues(alpha: 0.12)
-                      : null,
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.family_restroom),
-                  ),
-                  title: Text(
-                    item.title,
-                    style: hasUnread
-                        ? Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          )
-                        : null,
-                  ),
-                  subtitle: Text(
-                    preview,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: hasUnread
-                        ? Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          )
-                        : null,
-                  ),
-                  trailing: item.unreadCount > 0
-                      ? Badge(label: Text('${item.unreadCount}'))
-                      : const Icon(Icons.chevron_right),
-                  onTap: () async {
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            FamilyConversationPage(conversation: item),
-                      ),
-                    );
-                    await _load();
-                  },
-                );
-              },
-            ),
-    ),
-  );
 }
 
 class _FamilyChatSelection {

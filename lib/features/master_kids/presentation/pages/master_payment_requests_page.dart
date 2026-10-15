@@ -1,120 +1,42 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/utils/idempotency_key.dart';
+import '../../../../core/di/service_locator.dart';
 import '../../../../shared/widgets/ciervo_qr_view.dart';
 import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
 import '../../../kids_v2/domain/models/kids_v2_models.dart';
 import '../../data/repositories/master_kids_repository.dart';
 import '../../domain/models/master_kids_models.dart';
+import '../bloc/master_payment_requests_bloc.dart';
 
-class MasterPaymentRequestsPage extends StatefulWidget {
-  const MasterPaymentRequestsPage({
-    required this.masterRepository,
-    required this.kidsRepository,
-    super.key,
-  });
-
-  final MasterKidsRepository masterRepository;
-  final KidsRepository kidsRepository;
+class MasterPaymentRequestsPage extends StatelessWidget {
+  const MasterPaymentRequestsPage({super.key});
 
   @override
-  State<MasterPaymentRequestsPage> createState() =>
-      _MasterPaymentRequestsPageState();
-}
-
-class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
-  List<PaymentRequest> _items = const [];
-  bool _loading = true;
-  int? _actingId;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await widget.masterRepository.pendingPaymentRequests();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => MasterPaymentRequestsBloc(
+        getIt<MasterKidsRepository>(),
+        getIt<KidsRepository>(),
+      )..add(const MasterPaymentRequestsStarted()),
+      child: const _MasterPaymentRequestsView(),
     );
   }
+}
 
-  Future<void> _approve(PaymentRequest request) async {
-    setState(() => _actingId = request.id);
-    try {
-      final businessId = request.businessId;
-      if (businessId != null) {
-        final policyResult = await widget.kidsRepository.reservationPolicy(
-          businessId,
-        );
-        ReservationPolicy? policy;
-        Object? policyError;
-        policyResult.when(
-          success: (value) => policy = value,
-          failure: (error) => policyError = error,
-        );
-        if (policyError != null) throw policyError!;
-        if (policy?.acceptanceRequired == true) {
-          final accepted = await _confirmPolicy(policy!);
-          if (accepted != true) return;
-          final acceptance = await widget.masterRepository
-              .acceptReservationPolicy(
-                AcceptReservationPolicyCommand(
-                  paymentRequestId: request.id,
-                  commerceId: businessId,
-                  policyVersion: policy!.version,
-                  idempotencyKey: IdempotencyKey.generate('policy'),
-                ),
-              );
-          Object? acceptanceError;
-          acceptance.when(
-            success: (_) {},
-            failure: (error) => acceptanceError = error,
-          );
-          if (acceptanceError != null) throw acceptanceError!;
-        }
-      }
+class _MasterPaymentRequestsView extends StatelessWidget {
+  const _MasterPaymentRequestsView();
 
-      final result = await widget.masterRepository.approvePaymentRequest(
-        request.id,
-      );
-      if (!mounted) return;
-      Object? approvalError;
-      PaymentTokenIssued? issued;
-      result.when(
-        success: (value) => issued = value,
-        failure: (error) => approvalError = error,
-      );
-      if (approvalError != null) throw approvalError!;
-      if (issued != null) await _showIssuedSecret(issued!);
-      await _load();
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error = UserErrorMessage.from(error));
-      }
-    } finally {
-      if (mounted) setState(() => _actingId = null);
-    }
+  Future<void> _refresh(BuildContext context) async {
+    final bloc = context.read<MasterPaymentRequestsBloc>();
+    final done = bloc.stream.firstWhere((state) => !state.loading);
+    bloc.add(const MasterPaymentRequestsStarted());
+    await done;
   }
 
-  Future<bool?> _confirmPolicy(ReservationPolicy policy) {
+  Future<bool?> _confirmPolicy(BuildContext context, ReservationPolicy policy) {
     return showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -134,7 +56,10 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
     );
   }
 
-  Future<void> _showIssuedSecret(PaymentTokenIssued issued) {
+  Future<void> _showIssuedSecret(
+    BuildContext context,
+    PaymentTokenIssued issued,
+  ) {
     if (!issued.secretShown) {
       return showDialog<void>(
         context: context,
@@ -159,7 +84,7 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
     );
   }
 
-  Future<void> _reject(PaymentRequest request) async {
+  Future<void> _reject(BuildContext context, PaymentRequest request) async {
     final controller = TextEditingController();
     try {
       final reason = await showDialog<String>(
@@ -194,132 +119,170 @@ class _MasterPaymentRequestsPageState extends State<MasterPaymentRequestsPage> {
           );
         },
       );
-      if (reason == null || !mounted) return;
+      if (reason == null || !context.mounted) return;
       if (reason.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Escribe un motivo para rechazar.')),
         );
         return;
       }
-      setState(() => _actingId = request.id);
-      final result = await widget.masterRepository.rejectPaymentRequest(
-        request.id,
-        reason: reason,
+      context.read<MasterPaymentRequestsBloc>().add(
+        MasterPaymentRequestsRejectRequested(id: request.id, reason: reason),
       );
-      if (!mounted) return;
-      result.when(
-        success: (_) {
-          setState(() => _error = null);
-          _load();
-        },
-        failure: (error) =>
-            setState(() => _error = UserErrorMessage.from(error)),
-      );
-      if (mounted) setState(() => _actingId = null);
     } finally {
       controller.dispose();
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Solicitudes Pinduck')),
-    body: RefreshIndicator(
-      onRefresh: _load,
-      child: _loading
-          ? ListView(
-              children: const [
-                SizedBox(height: 240),
-                Center(child: CircularProgressIndicator()),
-              ],
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Material(
-                      color: Theme.of(context).colorScheme.errorContainer,
-                      borderRadius: BorderRadius.circular(20),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _error!,
-                                style: TextStyle(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onErrorContainer,
-                                ),
+  Widget build(BuildContext context) {
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<MasterPaymentRequestsBloc, MasterPaymentRequestsState>(
+          listenWhen: (previous, current) =>
+              previous.policyNonce != current.policyNonce,
+          listener: (context, state) async {
+            final policy = state.pendingPolicy;
+            final request = state.pendingRequest;
+            if (policy == null || request == null) return;
+            final accepted = await _confirmPolicy(context, policy);
+            if (!context.mounted) return;
+            final bloc = context.read<MasterPaymentRequestsBloc>();
+            if (accepted == true) {
+              bloc.add(const MasterPaymentRequestsPolicyAccepted());
+            } else {
+              bloc.add(const MasterPaymentRequestsPolicyDeclined());
+            }
+          },
+        ),
+        BlocListener<MasterPaymentRequestsBloc, MasterPaymentRequestsState>(
+          listenWhen: (previous, current) =>
+              previous.issuedNonce != current.issuedNonce,
+          listener: (context, state) {
+            final issued = state.issued;
+            if (issued == null) return;
+            _showIssuedSecret(context, issued);
+          },
+        ),
+      ],
+      child: BlocBuilder<MasterPaymentRequestsBloc, MasterPaymentRequestsState>(
+        builder: (context, state) => Scaffold(
+          appBar: AppBar(title: const Text('Solicitudes Pindunk')),
+          body: RefreshIndicator(
+            onRefresh: () => _refresh(context),
+            child: state.loading
+                ? ListView(
+                    children: const [
+                      SizedBox(height: 240),
+                      Center(child: CircularProgressIndicator()),
+                    ],
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      if (state.error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Material(
+                            color: Theme.of(context).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(20),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      state.error!,
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onErrorContainer,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () => context
+                                        .read<MasterPaymentRequestsBloc>()
+                                        .add(
+                                          const MasterPaymentRequestsErrorDismissed(),
+                                        ),
+                                    child: const Text('Cerrar'),
+                                  ),
+                                ],
                               ),
                             ),
-                            TextButton(
-                              onPressed: () => setState(() => _error = null),
-                              child: const Text('Cerrar'),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
-                if (_items.isEmpty)
-                  const ListTile(
-                    leading: Icon(Icons.inbox_outlined),
-                    title: Text('No hay solicitudes pendientes'),
-                  ),
-                for (final item in _items)
-                  Card(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.requesterName ?? 'Cuenta Kids',
-                            style: Theme.of(context).textTheme.titleMedium,
+                      if (state.items.isEmpty)
+                        const ListTile(
+                          leading: Icon(Icons.inbox_outlined),
+                          title: Text('No hay solicitudes pendientes'),
+                        ),
+                      for (final item in state.items)
+                        Card(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                          Text(
-                            '${item.currency} ${item.amount.toStringAsFixed(0)}',
-                            style: Theme.of(context).textTheme.headlineSmall,
-                          ),
-                          if (item.description?.isNotEmpty == true)
-                            Text(item.description!),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: FilledButton(
-                                  onPressed: _actingId == null
-                                      ? () => _approve(item)
-                                      : null,
-                                  child: const Text('Aprobar'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.requesterName ?? 'Cuenta Kids',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: _actingId == null
-                                      ? () => _reject(item)
-                                      : null,
-                                  child: const Text('Rechazar'),
+                                Text(
+                                  '${item.currency} ${item.amount.toStringAsFixed(0)}',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall,
                                 ),
-                              ),
-                            ],
+                                if (item.description?.isNotEmpty == true)
+                                  Text(item.description!),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: FilledButton(
+                                        onPressed: state.actingId == null
+                                            ? () => context
+                                                  .read<
+                                                    MasterPaymentRequestsBloc
+                                                  >()
+                                                  .add(
+                                                    MasterPaymentRequestsApproveRequested(
+                                                      item,
+                                                    ),
+                                                  )
+                                            : null,
+                                        child: const Text('Aprobar'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: state.actingId == null
+                                            ? () => _reject(context, item)
+                                            : null,
+                                        child: const Text('Rechazar'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    ],
                   ),
-              ],
-            ),
-    ),
-  );
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _KidsAuthTokenDialog extends StatefulWidget {

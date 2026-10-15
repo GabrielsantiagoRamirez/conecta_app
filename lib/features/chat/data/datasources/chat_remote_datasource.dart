@@ -7,8 +7,13 @@ class ChatRemoteDataSource {
   final NetworkClient _client;
   static const _base = '/api/v1/chat';
 
-  Future<List<dynamic>> conversations() async => unwrapApiList(
-    (await _client.dio.get<dynamic>('$_base/conversations')).data,
+  Future<List<dynamic>> conversations({String? folder}) async => unwrapApiList(
+    (await _client.dio.get<dynamic>(
+      '$_base/conversations',
+      queryParameters: {
+        if (folder != null && folder.isNotEmpty) 'folder': folder,
+      },
+    )).data,
   );
 
   Future<Map<String, dynamic>> conversation(String id) async => unwrapApiMap(
@@ -78,31 +83,56 @@ class ChatRemoteDataSource {
     )).data,
   );
 
-  Future<Map<String, dynamic>> sendText(String id, String body) async =>
-      unwrapApiMap(
-        (await _client.dio.post<dynamic>(
-          '$_base/conversations/$id/messages',
-          data: {
-            'messageType': 'Text',
-            'body': body,
-            'attachmentUrl': null,
-            'metadataJson': null,
-          },
-        )).data,
-      );
+  Future<Map<String, dynamic>> sendText(
+    String id,
+    String body, {
+    String? replyToMessageId,
+  }) async => unwrapApiMap(
+    (await _client.dio.post<dynamic>(
+      '$_base/conversations/$id/messages',
+      data: {
+        'messageType': 'Text',
+        'body': body,
+        'attachmentUrl': null,
+        'metadataJson': null,
+        if (replyToMessageId != null && replyToMessageId.isNotEmpty)
+          'replyToMessageId': int.tryParse(replyToMessageId) ?? replyToMessageId,
+      },
+    )).data,
+  );
 
   Future<Map<String, dynamic>> sendMedia(
     String id,
     String path,
-    String fileName,
-  ) async => unwrapApiMap(
+    String fileName, {
+    String? type,
+    int? durationSeconds,
+    String? replyToMessageId,
+    String? body,
+  }) async => unwrapApiMap(
     (await _client.dio.post<dynamic>(
       '$_base/conversations/$id/messages/media',
       data: FormData.fromMap({
         'file': await MultipartFile.fromFile(path, filename: fileName),
+        if (type != null && type.isNotEmpty) 'type': type,
+        if (durationSeconds != null) 'durationSeconds': durationSeconds,
+        if (replyToMessageId != null && replyToMessageId.isNotEmpty)
+          'replyToMessageId': replyToMessageId,
+        if (body != null && body.isNotEmpty) 'body': body,
       }),
     )).data,
   );
+
+  Future<void> toggleReaction({
+    required String conversationId,
+    required String messageId,
+    required String emoji,
+  }) async {
+    await _client.dio.post<dynamic>(
+      '$_base/conversations/$conversationId/messages/$messageId/reactions',
+      data: {'emoji': emoji},
+    );
+  }
 
   Future<void> markAsRead(String id) async {
     await _client.dio.post<void>('$_base/conversations/$id/read');
@@ -135,6 +165,27 @@ class ChatRemoteDataSource {
     )).data,
   );
 
+  Future<Map<String, dynamic>> shareTyped({
+    required String path,
+    required int targetUserId,
+    String? conversationId,
+    String? message,
+    Map<String, dynamic>? extra,
+  }) async => unwrapApiMap(
+    (await _client.dio.post<dynamic>(
+      '$_base/$path',
+      data: {
+        'targetUserId': targetUserId,
+        if (conversationId != null && conversationId.trim().isNotEmpty)
+          'conversationId':
+              int.tryParse(conversationId.trim()) ?? conversationId.trim(),
+        if (message != null && message.trim().isNotEmpty)
+          'message': message.trim(),
+        ...?extra,
+      },
+    )).data,
+  );
+
   Future<Map<String, dynamic>> sendTypedMessage(
     String id, {
     required String messageType,
@@ -145,6 +196,7 @@ class ChatRemoteDataSource {
     String? thumbnailUrl,
     String? storagePath,
     String? mediaType,
+    String? replyToMessageId,
   }) async => unwrapApiMap(
     (await _client.dio.post<dynamic>(
       '$_base/conversations/$id/messages',
@@ -157,7 +209,24 @@ class ChatRemoteDataSource {
         'thumbnailUrl': ?thumbnailUrl,
         'storagePath': ?storagePath,
         'mediaType': ?mediaType,
+        if (replyToMessageId != null && replyToMessageId.isNotEmpty)
+          'replyToMessageId': int.tryParse(replyToMessageId) ?? replyToMessageId,
       },
     )).data,
   );
+
+  Future<void> reportConversation({
+    required String conversationId,
+    required String reason,
+    String? description,
+  }) async {
+    await _client.dio.post<void>(
+      '$_base/conversations/$conversationId/report',
+      data: {
+        'reason': reason,
+        if (description != null && description.trim().isNotEmpty)
+          'description': description.trim(),
+      },
+    );
+  }
 }

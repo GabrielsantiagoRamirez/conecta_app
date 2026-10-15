@@ -13,7 +13,8 @@ import '../../../../core/utils/input_validators.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../cubit/firebase_auth_cubit.dart';
+import '../bloc/firebase_auth_bloc.dart';
+import '../bloc/firebase_auth_event.dart';
 import '../cubit/firebase_auth_state.dart';
 
 class FirebaseLoginPage extends StatefulWidget {
@@ -53,12 +54,12 @@ class _FirebaseLoginPageState extends State<FirebaseLoginPage>
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => FirebaseAuthCubit(
+      create: (_) => FirebaseAuthBloc(
         getIt<AuthRepository>(),
         getIt<FirebaseAuthService>(),
         getIt<LocationService>(),
       ),
-      child: BlocConsumer<FirebaseAuthCubit, FirebaseAuthState>(
+      child: BlocConsumer<FirebaseAuthBloc, FirebaseAuthState>(
         listener: (context, state) {
           if (state.errorMessage != null) {
             ScaffoldMessenger.of(
@@ -70,11 +71,15 @@ class _FirebaseLoginPageState extends State<FirebaseLoginPage>
           }
           if (state.status == FirebaseAuthStatus.phoneVerified &&
               state.shouldFirebaseLogin) {
-            context.read<FirebaseAuthCubit>().firebaseLoginExisting().then((
-              ok,
-            ) {
-              if (ok && context.mounted) context.go(AppRoutes.root);
-            });
+            context.read<FirebaseAuthBloc>().add(
+              FirebaseAuthLoginExistingRequested(),
+            );
+          }
+          if (state.registrationSeq > 0 &&
+              state.status == FirebaseAuthStatus.phoneVerified &&
+              !state.shouldFirebaseLogin) {
+            context.go(AppRoutes.register);
+            return;
           }
           if (state.status == FirebaseAuthStatus.success) {
             context.go(AppRoutes.root);
@@ -159,13 +164,19 @@ class _FirebaseLoginPageState extends State<FirebaseLoginPage>
                 onPressed: state.isLoading
                     ? null
                     : () {
-                        final cubit = context.read<FirebaseAuthCubit>();
+                        final bloc = context.read<FirebaseAuthBloc>();
                         if (_smsSent) {
-                          cubit.confirmPhoneCode(_smsController.text);
+                          bloc.add(
+                            FirebaseAuthConfirmPhoneCodeRequested(
+                              _smsController.text,
+                            ),
+                          );
                         } else {
-                          cubit.sendPhoneCode(
-                            countryCode: _countryCode,
-                            nationalNumber: _phoneController.text,
+                          bloc.add(
+                            FirebaseAuthSendPhoneCodeRequested(
+                              countryCode: _countryCode,
+                              nationalNumber: _phoneController.text,
+                            ),
                           );
                         }
                       },
@@ -246,9 +257,11 @@ class _FirebaseLoginPageState extends State<FirebaseLoginPage>
                           );
                           return;
                         }
-                        context.read<FirebaseAuthCubit>().loginWithEmail(
-                          email: _emailController.text,
-                          password: _passwordController.text,
+                        context.read<FirebaseAuthBloc>().add(
+                          FirebaseAuthLoginWithEmailRequested(
+                            email: _emailController.text,
+                            password: _passwordController.text,
+                          ),
                         );
                       },
               ),

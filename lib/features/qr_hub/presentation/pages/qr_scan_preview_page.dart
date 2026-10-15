@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../qr_wallet/presentation/pages/qr_wallet_page.dart';
 import '../../data/qr_scan_repository.dart';
 import '../../domain/entities/qr_scan_models.dart';
+import '../bloc/qr_hub_bloc.dart';
 
-class QrScanPreviewPage extends StatefulWidget {
+class QrScanPreviewPage extends StatelessWidget {
   const QrScanPreviewPage({
     required this.preview,
     required this.rawToken,
@@ -20,24 +21,27 @@ class QrScanPreviewPage extends StatefulWidget {
   final String rawToken;
 
   @override
-  State<QrScanPreviewPage> createState() => _QrScanPreviewPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => QrPreviewBloc(getIt<QrScanRepository>()),
+      child: _QrScanPreviewView(preview: preview, rawToken: rawToken),
+    );
+  }
 }
 
-class _QrScanPreviewPageState extends State<QrScanPreviewPage> {
-  bool _redeeming = false;
+class _QrScanPreviewView extends StatelessWidget {
+  const _QrScanPreviewView({required this.preview, required this.rawToken});
+
+  final QrValidatePreview preview;
+  final String rawToken;
 
   String get _title =>
-      widget.preview.title ??
-      widget.preview.couponTitle ??
-      widget.preview.benefitTitle ??
-      'QR detectado';
+      preview.title ?? preview.couponTitle ?? preview.benefitTitle ?? 'QR detectado';
 
   String? get _description =>
-      widget.preview.message ??
-      widget.preview.couponDescription ??
-      widget.preview.benefitDescription;
+      preview.message ?? preview.couponDescription ?? preview.benefitDescription;
 
-  Future<void> _redeemCoupon() async {
+  Future<void> _redeemCoupon(BuildContext context) async {
     final couponId = _couponIdFromPreview();
     if (couponId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -45,89 +49,92 @@ class _QrScanPreviewPageState extends State<QrScanPreviewPage> {
       );
       return;
     }
-
-    setState(() => _redeeming = true);
-    final result = await getIt<QrScanRepository>().redeemCoupon(couponId);
-    if (!mounted) return;
-    await result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Cupon redimido correctamente.')),
-        );
-        Navigator.of(context).pop(true);
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    final ok = await context.read<QrPreviewBloc>().runFor(
+      QrPreviewRedeemRequested(couponId),
     );
-    if (mounted) setState(() => _redeeming = false);
+    if (!context.mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cupon redimido correctamente.')),
+      );
+      Navigator.of(context).pop(true);
+      return;
+    }
+    final message = context.read<QrPreviewBloc>().state.errorMessage;
+    if (message != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final preview = widget.preview;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('QR detectado')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: CiervoCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(_iconForType(preview.type)),
-                title: Text(_title),
-                subtitle: Text(_typeLabel(preview.type)),
-              ),
-              if (_description != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(_description!),
-              ],
-              if (preview.ownerName != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text('Titular: ${preview.ownerName}'),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              if (preview.isCoupon)
-                CiervoButton(
-                  label: _redeeming ? 'Redimiendo' : 'Redimir cupon',
-                  icon: Icons.redeem_outlined,
-                  state: _redeeming
-                      ? CiervoButtonState.loading
-                      : CiervoButtonState.normal,
-                  onPressed: _redeeming ? null : _redeemCoupon,
-                )
-              else if (preview.isBenefit)
-                const Text(
-                  'Muestra este beneficio al personal del comercio para que lo '
-                  'validen en mostrador.',
-                )
-              else
-                const Text(
-                  'Este QR es para mostrarlo a quien deba validarlo. '
-                  'Usa Mi QR si te van a escanear a ti.',
-                ),
-              if (!preview.isCoupon) ...[
-                const SizedBox(height: AppSpacing.md),
-                CiervoButton(
-                  label: 'Ver mis accesos',
-                  icon: Icons.qr_code_2_outlined,
-                  variant: CiervoButtonVariant.secondary,
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const QrWalletPage(),
-                    ),
+    return BlocBuilder<QrPreviewBloc, QrPreviewState>(
+      builder: (context, state) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('QR detectado')),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: CiervoCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(_iconForType(preview.type)),
+                    title: Text(_title),
+                    subtitle: Text(_typeLabel(preview.type)),
                   ),
-                ),
-              ],
-            ],
+                  if (_description != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(_description!),
+                  ],
+                  if (preview.ownerName != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text('Titular: ${preview.ownerName}'),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  if (preview.isCoupon)
+                    CiervoButton(
+                      label: state.redeeming ? 'Redimiendo' : 'Redimir cupon',
+                      icon: Icons.redeem_outlined,
+                      state: state.redeeming
+                          ? CiervoButtonState.loading
+                          : CiervoButtonState.normal,
+                      onPressed: state.redeeming
+                          ? null
+                          : () => _redeemCoupon(context),
+                    )
+                  else if (preview.isBenefit)
+                    const Text(
+                      'Muestra este beneficio al personal del comercio para que lo '
+                      'validen en mostrador.',
+                    )
+                  else
+                    const Text(
+                      'Este QR es para mostrarlo a quien deba validarlo. '
+                      'Usa Mi QR si te van a escanear a ti.',
+                    ),
+                  if (!preview.isCoupon) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    CiervoButton(
+                      label: 'Ver mis accesos',
+                      icon: Icons.qr_code_2_outlined,
+                      variant: CiervoButtonVariant.secondary,
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const QrWalletPage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -150,9 +157,7 @@ class _QrScanPreviewPageState extends State<QrScanPreviewPage> {
   }
 
   int? _couponIdFromPreview() {
-    final preview = widget.preview;
     if (preview.ownerId != null) return preview.ownerId;
-
     final endpoint = preview.recommendedRedeemEndpoint;
     if (endpoint == null || endpoint.isEmpty) return null;
     final match = RegExp(r'/coupons/(\d+)/redeem').firstMatch(endpoint);

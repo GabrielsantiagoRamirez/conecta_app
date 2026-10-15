@@ -1,70 +1,74 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/kids/selected_kid_context.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
+import '../../../kids/domain/repositories/kids_repository.dart';
+import '../../../payments/domain/repositories/payments_repository.dart';
+import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../../domain/entities/delivery_models.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/customer_orders_bloc.dart';
 import 'customer_order_detail_page.dart';
 
-class CustomerOrdersPage extends StatefulWidget {
+class CustomerOrdersPage extends StatelessWidget {
   const CustomerOrdersPage({super.key});
 
   @override
-  State<CustomerOrdersPage> createState() => _CustomerOrdersPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => CustomerOrdersBloc(
+      getIt<DeliveryRepository>(),
+      kidsRepository: getIt<KidsRepository>(),
+      walletRepository: getIt<WalletRepository>(),
+      paymentsRepository: getIt<PaymentsRepository>(),
+      selectedKidContext: getIt<SelectedKidContext>(),
+    )..add(CustomerOrdersStarted()),
+    child: const _CustomerOrdersView(),
+  );
 }
 
-class _CustomerOrdersPageState extends State<CustomerOrdersPage> {
-  List<DeliveryOrder> _orders = const [];
-  bool _loading = true;
-  String? _error;
+class _CustomerOrdersView extends StatelessWidget {
+  const _CustomerOrdersView();
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final result = await getIt<DeliveryRepository>().customerOrders();
-    if (!mounted) return;
-    result.when(
-      success: (orders) => setState(() {
-        _orders = orders;
-        _loading = false;
-        _error = null;
-      }),
-      failure: (error) => setState(() {
-        _loading = false;
-        _error = UserErrorMessage.from(error);
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Mis pedidos')),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: _orders.isEmpty
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mis pedidos')),
+      body: BlocBuilder<CustomerOrdersBloc, CustomerOrdersState>(
+        builder: (context, state) {
+          if (state.showListSpinner) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return RefreshIndicator(
+            onRefresh: () {
+              final completer = Completer<void>();
+              context.read<CustomerOrdersBloc>().add(
+                CustomerOrdersStarted(showLoading: false, completer: completer),
+              );
+              return completer.future;
+            },
+            child: state.orders.isEmpty
                 ? ListView(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     children: [
                       CiervoEmptyState(
                         title: 'Sin pedidos',
-                        description: _error ?? 'Tus pedidos apareceran aqui.',
+                        description:
+                            state.errorMessage ??
+                            'Tus pedidos apareceran aqui.',
                         icon: Icons.receipt_long_outlined,
                       ),
                     ],
                   )
                 : ListView.separated(
-                    itemCount: _orders.length,
+                    itemCount: state.orders.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
                     itemBuilder: (context, index) {
-                      final order = _orders[index];
+                      final order = state.orders[index];
                       return ListTile(
                         leading: const Icon(Icons.local_shipping_outlined),
                         title: Text(order.businessName),
@@ -83,11 +87,17 @@ class _CustomerOrdersPageState extends State<CustomerOrdersPage> {
                                   CustomerOrderDetailPage(orderId: order.id),
                             ),
                           );
-                          _load();
+                          if (!context.mounted) return;
+                          context.read<CustomerOrdersBloc>().add(
+                            CustomerOrdersStarted(showLoading: false),
+                          );
                         },
                       );
                     },
                   ),
-          ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }

@@ -3,13 +3,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/input_validators.dart';
-import '../../../auth/domain/repositories/auth_repository.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
-import '../cubit/profile_cubit.dart';
+import '../../domain/repositories/profile_repository.dart';
+import '../../../wallet/domain/repositories/wallet_repository.dart';
+import '../bloc/profile_bloc.dart';
 
 Future<void> showEmailVerificationSheet(
   BuildContext context, {
@@ -20,15 +20,33 @@ Future<void> showEmailVerificationSheet(
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(
-        left: AppSpacing.lg,
-        right: AppSpacing.lg,
-        top: AppSpacing.sm,
-        bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.lg,
-      ),
-      child: _EmailVerificationSheet(initialEmail: email?.trim() ?? ''),
-    ),
+    builder: (ctx) {
+      ProfileBloc? existing;
+      try {
+        existing = BlocProvider.of<ProfileBloc>(context, listen: false);
+      } catch (_) {
+        existing = null;
+      }
+      final sheet = Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+          top: AppSpacing.sm,
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.lg,
+        ),
+        child: _EmailVerificationSheet(initialEmail: email?.trim() ?? ''),
+      );
+      if (existing != null) {
+        return BlocProvider.value(value: existing, child: sheet);
+      }
+      return BlocProvider(
+        create: (_) => ProfileBloc(
+          getIt<ProfileRepository>(),
+          getIt<WalletRepository>(),
+        ),
+        child: sheet,
+      );
+    },
   );
 }
 
@@ -84,23 +102,15 @@ class _EmailVerificationSheetState extends State<_EmailVerificationSheet> {
       _sending = true;
       _message = null;
     });
-    final result = await getIt<AuthRepository>().sendEmailVerificationCode(
-      email,
-    );
+    final bloc = context.read<ProfileBloc>();
+    await bloc.run(ProfileSendEmailCode(email));
     if (!mounted) return;
+    final next = bloc.state;
     setState(() {
       _sending = false;
-      result.when(
-        success: (_) {
-          _codeSent = true;
-          _isSuccessMessage = true;
-          _message = 'Te enviamos un código a $email. Revisa tu bandeja.';
-        },
-        failure: (error) {
-          _isSuccessMessage = false;
-          _message = UserErrorMessage.from(error);
-        },
-      );
+      _codeSent = next.emailCodeSent || _codeSent;
+      _isSuccessMessage = next.emailActionSuccess;
+      _message = next.emailActionMessage;
     });
   }
 
@@ -126,26 +136,20 @@ class _EmailVerificationSheetState extends State<_EmailVerificationSheet> {
       _message = null;
     });
     final email = _emailController.text.trim();
-    final auth = getIt<AuthRepository>();
-    final profileCubit = context.read<ProfileCubit>();
-    final result = await auth.verifyEmailCode(email: email, code: code);
+    final profileBloc = context.read<ProfileBloc>();
+    await profileBloc.run(ProfileVerifyEmailWithCode(code, email: email));
     if (!mounted) return;
-    await result.when(
-      success: (_) async {
-        await profileCubit.syncFirebaseVerification();
-        await profileCubit.loadProfile();
-      },
-      failure: (error) async {
-        setState(() {
-          _verifying = false;
-          _isSuccessMessage = false;
-          _message = UserErrorMessage.from(error);
-        });
-      },
-    );
+    if (profileBloc.state.errorMessage != null &&
+        profileBloc.state.profile?.emailVerified != true) {
+      setState(() {
+        _verifying = false;
+        _isSuccessMessage = false;
+        _message = profileBloc.state.errorMessage;
+      });
+    }
     if (!mounted) return;
     setState(() => _verifying = false);
-    final profile = profileCubit.state.profile;
+    final profile = profileBloc.state.profile;
     if (profile?.emailVerified == true) {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(

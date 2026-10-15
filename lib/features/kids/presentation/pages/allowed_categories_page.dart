@@ -6,8 +6,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../domain/repositories/kids_repository.dart';
-import '../cubit/kids_cubit.dart';
-import '../cubit/kids_state.dart';
+import '../bloc/kids_bloc.dart';
+import '../bloc/kids_state.dart';
 
 class AllowedCategoriesPage extends StatelessWidget {
   const AllowedCategoriesPage({required this.childId, super.key});
@@ -16,7 +16,8 @@ class AllowedCategoriesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) =>
-        KidsCubit(getIt<KidsRepository>())..loadCategoryCandidates(childId),
+        KidsBloc(getIt<KidsRepository>())
+          ..add(KidsLoadCategoryCandidates(childId)),
     child: _CategoriesView(childId: childId),
   );
 }
@@ -33,7 +34,7 @@ class _CategoriesViewState extends State<_CategoriesView> {
   bool _initialized = false;
 
   @override
-  Widget build(BuildContext context) => BlocConsumer<KidsCubit, KidsState>(
+  Widget build(BuildContext context) => BlocConsumer<KidsBloc, KidsState>(
     listener: (context, state) {
       if (state.errorMessage != null) {
         ScaffoldMessenger.of(
@@ -106,10 +107,12 @@ class _CategoriesViewState extends State<_CategoriesView> {
                     ? null
                     : () async {
                         final saved = await context
-                            .read<KidsCubit>()
-                            .saveAllowedCategories(
-                              widget.childId,
-                              _selected.toList(),
+                            .read<KidsBloc>()
+                            .runFor<bool>(
+                              KidsSaveAllowedCategories(
+                                widget.childId,
+                                _selected.toList(),
+                              ),
                             );
                         if (saved && context.mounted) {
                           Navigator.of(context).pop(true);

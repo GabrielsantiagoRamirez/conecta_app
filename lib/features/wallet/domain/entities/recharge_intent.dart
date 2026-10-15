@@ -4,12 +4,26 @@ class RechargeIntent {
     this.preferenceId = '',
     required this.checkoutUrl,
     required this.status,
+    this.countryCode,
+    this.currency,
+    this.amount,
+    this.checkoutHost,
+    this.publicKey,
+    this.countryFromProfile = false,
+    this.assumedDefaultCountry = false,
   });
 
   final String id;
   final String preferenceId;
   final String checkoutUrl;
   final String status;
+  final String? countryCode;
+  final String? currency;
+  final double? amount;
+  final String? checkoutHost;
+  final String? publicKey;
+  final bool countryFromProfile;
+  final bool assumedDefaultCountry;
 
   bool isCheckoutHostAllowedFor(String countryCode) {
     final uri = Uri.tryParse(checkoutUrl);

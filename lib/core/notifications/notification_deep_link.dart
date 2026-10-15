@@ -7,14 +7,11 @@ import '../../core/di/service_locator.dart';
 import '../../core/session/auth_token_claims.dart';
 import '../../core/session/session_manager.dart';
 import '../../features/kid_wallet/presentation/pages/kid_wallet_page.dart';
-import '../../features/move/presentation/pages/move_home_page.dart';
-import '../../features/move/presentation/pages/move_trip_page.dart';
 import '../../features/bonuses/presentation/pages/bonus_detail_page.dart';
 import '../../features/bonuses/presentation/pages/bonuses_pages.dart';
 import '../../features/chat/presentation/pages/chat_conversation_page.dart';
 import '../../features/chat/presentation/pages/chat_inbox_page.dart';
-import '../../features/delivery/presentation/pages/customer_order_detail_page.dart';
-import '../../features/delivery/presentation/pages/customer_orders_page.dart';
+import '../../features/loyalty/presentation/pages/loyalty_benefits_page.dart';
 import '../../features/notifications/domain/entities/app_notification.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/qr_hub/presentation/pages/qr_hub_page.dart';
@@ -27,6 +24,7 @@ import '../../features/wallet/presentation/pages/wallet_page.dart';
 import '../../features/family_payments/presentation/pages/family_payment_navigation.dart';
 import '../../features/universal_nfc/presentation/pages/kids_nfc_parent_approvals_page.dart';
 import '../../features/universal_nfc/presentation/pages/universal_nfc_pay_page.dart';
+import '../../features/friends/presentation/pages/friends_page.dart';
 import '../../features/home/domain/entities/home_place.dart';
 import '../../features/place_detail/presentation/pages/place_detail_page.dart';
 import '../../core/utils/ciervo_business_share_link.dart';
@@ -48,11 +46,16 @@ class NotificationDeepLink {
     if (FamilyPaymentNavigation.openFromPayload(context, data)) {
       return true;
     }
+    final type = (data['type'] ?? '').toString().toLowerCase();
+    final resource = (data['resourceType'] ?? '').toString().toLowerCase();
+    if (resource == 'loyalty' || type.startsWith('loyalty_')) {
+      _push(context, const LoyaltyBenefitsPage());
+      return true;
+    }
     final deepLink = data['deepLink']?.toString();
     if (deepLink != null && deepLink.isNotEmpty) {
       return _openPath(context, deepLink, null);
     }
-    final type = data['type']?.toString() ?? '';
     final category = data['category']?.toString() ?? '';
     return _openByCategory(context, type, category, data);
   }
@@ -86,7 +89,8 @@ class NotificationDeepLink {
       return true;
     }
 
-    if (lower.contains('/chat') || lower.contains('/conversations/')) {
+    if (lower.startsWith('/chat') ||
+        lower.contains('/conversations/')) {
       final id = _segmentId(path);
       if (id != null) {
         _push(context, ChatConversationPage(conversationId: id));
@@ -147,28 +151,20 @@ class NotificationDeepLink {
       }
       return false;
     }
-    if (lower.contains('/move') ||
-        lower.contains('/ride') ||
-        lower.contains('/trip')) {
-      final id = _segmentId(path);
-      if (id != null && int.tryParse(id) != null) {
-        _push(context, MoveTripPage(tripId: id));
-        return true;
-      }
-      _push(context, const MoveHomePage());
-      return true;
-    }
     if (lower.contains('/wallet') || lower.contains('/nfc')) {
       _push(context, const WalletPage());
       return true;
     }
+    if (lower.contains('/loyalty')) {
+      _push(context, const LoyaltyBenefitsPage());
+      return true;
+    }
     if (lower.contains('/delivery') || lower.contains('/orders/')) {
-      final id = _segmentId(path);
-      if (id != null) {
-        _push(context, CustomerOrderDetailPage(orderId: id));
-        return true;
-      }
-      _push(context, const CustomerOrdersPage());
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Los domicilios de CIERVO ahora se piden en Ubitt.'),
+        ),
+      );
       return true;
     }
     if (lower.contains('/reserv') || lower.contains('/booking')) {
@@ -194,7 +190,9 @@ class NotificationDeepLink {
 
   static bool _openByType(BuildContext context, AppNotification item) {
     final type = (item.type ?? item.category ?? '').toLowerCase();
-    return _openByCategory(context, type, item.category ?? '', {});
+    return _openByCategory(context, type, item.category ?? '', {
+      'resourceId': item.resourceId,
+    });
   }
 
   static bool _openByCategory(
@@ -204,11 +202,12 @@ class NotificationDeepLink {
     Map<String, dynamic> data,
   ) {
     final text = '$type $category'.toLowerCase();
-    final publicId =
-        data['resourceId']?.toString() ?? data['publicId']?.toString();
-    if (_openMoveDriverTarget(context, text)) {
+    if (text.contains('loyalty')) {
+      _push(context, const LoyaltyBenefitsPage());
       return true;
     }
+    final publicId =
+        data['resourceId']?.toString() ?? data['publicId']?.toString();
     if (_openMovieOrKidsTarget(context, text, data)) {
       return true;
     }
@@ -220,6 +219,19 @@ class NotificationDeepLink {
       } else {
         _push(context, const SecureShipmentListPage());
       }
+      return true;
+    }
+    if (text.contains('friend_') ||
+        text.contains('kid_friend') ||
+        text.contains('amistad')) {
+      final friendshipId = int.tryParse(publicId ?? '');
+      _push(
+        context,
+        FriendsPage(
+          highlightFriendshipId:
+              friendshipId != null && friendshipId > 0 ? friendshipId : null,
+        ),
+      );
       return true;
     }
     if (text.contains('chat.message') ||
@@ -279,18 +291,6 @@ class NotificationDeepLink {
       _push(context, const PaymentRequestsPage());
       return true;
     }
-    if (text.contains('move') ||
-        text.contains('move_trip') ||
-        text.contains('ride')) {
-      final tripId =
-          data['resourceId']?.toString() ?? data['tripId']?.toString();
-      if (tripId != null && tripId.isNotEmpty) {
-        _push(context, MoveTripPage(tripId: tripId));
-      } else {
-        _push(context, const MoveHomePage());
-      }
-      return true;
-    }
     if (text.contains('vaku') ||
         text.contains('vakupli') ||
         text.contains('vacu')) {
@@ -328,15 +328,12 @@ class NotificationDeepLink {
       _push(context, const WalletPage());
       return true;
     }
-    if (text.contains('delivery') ||
-        text.contains('pedido') ||
-        text.contains('order')) {
-      final orderId = data['orderId']?.toString();
-      if (orderId != null && orderId.isNotEmpty) {
-        _push(context, CustomerOrderDetailPage(orderId: orderId));
-      } else {
-        _push(context, const CustomerOrdersPage());
-      }
+    if (text.contains('delivery') || text.contains('pedido')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Los domicilios de CIERVO ahora se piden en Ubitt.'),
+        ),
+      );
       return true;
     }
     if (text.contains('booking') ||
@@ -380,36 +377,12 @@ class NotificationDeepLink {
     return path.startsWith('/movie-requests/') ||
         path.startsWith('/movie/qr/') ||
         path.startsWith('/movie/reservations/') ||
-        path == '/move/driver' ||
-        path.startsWith('/move/driver/') ||
         path.startsWith('/master/') ||
-        path.startsWith('/marketplace/');
-  }
-
-  static bool _openMoveDriverTarget(BuildContext context, String text) {
-    final isDriverEvent =
-        text.contains('move.driver.') ||
-        text.contains('move_driver_') ||
-        text.contains('move driver');
-    if (!isDriverEvent) return false;
-    const supportedEvents = {
-      'submitted',
-      'approve',
-      'approved',
-      'reject',
-      'rejected',
-      'request-correction',
-      'correction',
-      'suspend',
-      'suspended',
-      'reactivate',
-      'reactivated',
-      'requirement.expired',
-      'expired',
-    };
-    if (!supportedEvents.any(text.contains)) return false;
-    context.push('/move/driver/onboarding/status');
-    return true;
+        path.startsWith('/marketplace/') ||
+        path.startsWith('/pay/') ||
+        path.startsWith('/friends') ||
+        path.startsWith('/commercial-trial') ||
+        path == '/payment-link';
   }
 
   static bool _openMovieOrKidsTarget(

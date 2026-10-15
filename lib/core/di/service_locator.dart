@@ -69,6 +69,7 @@ import '../../features/master_kids/data/repositories/master_kids_repository.dart
     as master_repo;
 import '../../features/business_nfc/data/business_nfc_remote_datasource.dart';
 import '../../features/business_nfc/data/business_nfc_repository.dart';
+import '../../features/business_point/data/business_point_repository.dart';
 import '../../features/catalogs/data/catalog_repository.dart';
 import '../../features/exchange/data/exchange_rate_repository.dart';
 import '../../features/kyc/data/kyc_repository.dart';
@@ -76,16 +77,19 @@ import '../../features/search/data/datasources/global_search_remote_datasource.d
 import '../../features/search/data/repositories/global_search_repository_impl.dart';
 import '../../features/search/domain/repositories/global_search_repository.dart';
 import '../../features/users/data/user_search_repository.dart';
+import '../../features/friends/data/friends_repository.dart';
+import '../../features/identity/data/identity_trust_repository.dart';
+import '../../features/commercial_trial/data/commercial_trial_repository.dart';
 import '../../features/location/data/client_location_repository.dart';
 import '../../features/media/data/media_repository.dart';
 import '../../features/memberships/data/memberships_repository.dart';
-import '../../features/memberships/presentation/cubit/membership_cubit.dart';
+import '../../features/memberships/presentation/bloc/membership_bloc.dart';
 import '../../features/loyalty/data/loyalty_repository.dart';
 import '../firebase/firebase_storage_service.dart';
 import '../../features/notifications/data/datasources/notifications_remote_datasource.dart';
 import '../../features/notifications/data/repositories/notifications_repository_impl.dart';
 import '../../features/notifications/domain/repositories/notifications_repository.dart';
-import '../../features/notifications/presentation/cubit/notification_badges_cubit.dart';
+import '../../features/notifications/presentation/bloc/notification_badges_bloc.dart';
 import '../notifications/notifications_sync.dart';
 import '../notifications/ciervo_push_service.dart';
 import '../geo/geo_repository.dart';
@@ -110,24 +114,13 @@ import '../../features/reservations/data/booking_repository.dart';
 import '../../features/staff_orders/data/staff_orders_repository.dart';
 import '../../features/staff_scanner/data/staff_scanner_repository.dart';
 import '../../features/transport/data/transport_repository.dart';
-import '../../features/move/data/datasources/move_remote_datasource.dart';
-import '../../features/move/data/media/move_media_repository.dart';
-import '../../features/move/data/onboarding/move_onboarding_remote_datasource.dart';
-import '../../features/move/data/onboarding/move_onboarding_repository_impl.dart';
-import '../../features/move/data/onboarding/release_terms_configuration_repository.dart';
-import '../../features/move/data/onboarding/secure_move_onboarding_draft_store.dart';
-import '../../features/move/data/repositories/move_repository_impl.dart';
-import '../../features/move/domain/onboarding/move_onboarding_draft.dart';
-import '../../features/move/domain/onboarding/move_onboarding_repository.dart';
-import '../../features/move/domain/onboarding/move_terms_configuration.dart';
-import '../../features/move/domain/repositories/move_repository.dart';
 import '../../features/movie/data/datasources/movie_remote_datasource.dart';
 import '../../features/movie/data/realtime/movie_realtime_service.dart';
 import '../../features/movie/data/realtime/movie_realtime_cursor_store.dart';
 import '../../features/movie/data/repositories/movie_repository_impl.dart';
 import '../../features/movie/domain/repositories/movie_repository.dart';
-import '../../features/movie/presentation/cubit/movie_cubit.dart';
-import '../../features/movie/presentation/cubit/movie_realtime_cubit.dart';
+import '../../features/movie/presentation/bloc/movie_bloc.dart';
+import '../../features/movie/presentation/bloc/movie_realtime_bloc.dart';
 import '../../features/tickets/data/datasources/tickets_remote_datasource.dart';
 import '../../features/tickets/data/repositories/tickets_repository_impl.dart';
 import '../../features/tickets/domain/repositories/tickets_repository.dart';
@@ -148,6 +141,9 @@ import '../../features/wallet/data/datasources/wallet_remote_datasource.dart';
 import '../../features/wallet/data/repositories/wallet_repository_impl.dart';
 import '../../features/wallet/data/stores/wallet_recharge_session_store.dart';
 import '../../features/wallet/domain/repositories/wallet_repository.dart';
+import '../../features/payment_engine/data/payment_engine_repository.dart';
+import '../../features/payment_engine/data/pending_payment_link_store.dart';
+import '../../features/ciervo_ai/data/ciervo_ai_repository.dart';
 import '../../features/safety/data/datasources/safety_remote_datasource.dart';
 import '../../features/safety/data/repositories/safety_repository_impl.dart';
 import '../../features/safety/data/services/safety_filter_cache.dart';
@@ -308,8 +304,8 @@ Future<void> configureDependencies() async {
     ..registerLazySingleton<MembershipsRepository>(
       () => MembershipsRepository(getIt<NetworkClient>()),
     )
-    ..registerLazySingleton<MembershipCubit>(
-      () => MembershipCubit(getIt<MembershipsRepository>()),
+    ..registerLazySingleton<MembershipBloc>(
+      () => MembershipBloc(getIt<MembershipsRepository>()),
     )
     ..registerLazySingleton<FirebaseStorageService>(FirebaseStorageService.new)
     ..registerLazySingleton<LoyaltyRepository>(
@@ -341,31 +337,6 @@ Future<void> configureDependencies() async {
     )
     ..registerLazySingleton<TransportRepository>(
       () => TransportRepository(getIt<NetworkClient>()),
-    )
-    ..registerLazySingleton<MoveRemoteDataSource>(
-      () => MoveRemoteDataSource(getIt<NetworkClient>()),
-    )
-    ..registerLazySingleton<MoveRepository>(
-      () => MoveRepositoryImpl(getIt<MoveRemoteDataSource>()),
-    )
-    ..registerLazySingleton<MoveOnboardingRemoteDataSource>(
-      () => DioMoveOnboardingRemoteDataSource(getIt<NetworkClient>()),
-    )
-    ..registerLazySingleton<MoveOnboardingRepository>(
-      () =>
-          MoveOnboardingRepositoryImpl(getIt<MoveOnboardingRemoteDataSource>()),
-    )
-    ..registerLazySingleton<MoveOnboardingDraftStore>(
-      () => SecureMoveOnboardingDraftStore(getIt<SecureStorage>()),
-    )
-    ..registerLazySingleton<TermsConfigurationRepository>(
-      () => ReleaseTermsConfigurationRepository(getIt<AppConfig>()),
-    )
-    ..registerLazySingleton<MoveMediaRepository>(
-      () => MoveMediaRepository(
-        client: getIt<NetworkClient>(),
-        sessionManager: getIt<SessionManager>(),
-      ),
     )
     ..registerLazySingleton<PaymentsRemoteDataSource>(
       () => DioPaymentsRemoteDataSource(getIt<NetworkClient>()),
@@ -405,6 +376,15 @@ Future<void> configureDependencies() async {
         getIt<WalletRechargeSessionStore>(),
         logger: getIt<AppLogger>(),
       ),
+    )
+    ..registerLazySingleton<PendingPaymentLinkStore>(
+      PendingPaymentLinkStore.new,
+    )
+    ..registerLazySingleton<PaymentEngineRepository>(
+      () => PaymentEngineRepository(getIt<NetworkClient>()),
+    )
+    ..registerLazySingleton<CiervoAiRepository>(
+      () => CiervoAiRepository(getIt<NetworkClient>()),
     )
     ..registerLazySingleton<PinsRemoteDataSource>(
       () => DioPinsRemoteDataSource(getIt<NetworkClient>()),
@@ -459,6 +439,15 @@ Future<void> configureDependencies() async {
     )
     ..registerLazySingleton<UserSearchRepository>(
       () => UserSearchRepository(getIt<NetworkClient>()),
+    )
+    ..registerLazySingleton<FriendsRepository>(
+      () => FriendsRepository(getIt<NetworkClient>()),
+    )
+    ..registerLazySingleton<IdentityTrustRepository>(
+      () => IdentityTrustRepository(getIt<NetworkClient>()),
+    )
+    ..registerLazySingleton<CommercialTrialRepository>(
+      () => CommercialTrialRepository(getIt<NetworkClient>()),
     )
     ..registerLazySingleton<GlobalSearchRemoteDataSource>(
       () => GlobalSearchRemoteDataSource(getIt<NetworkClient>()),
@@ -516,8 +505,8 @@ Future<void> configureDependencies() async {
         getIt<SessionManager>(),
       ),
     )
-    ..registerFactory<NotificationBadgesCubit>(
-      () => NotificationBadgesCubit(getIt<NotificationsRepository>()),
+    ..registerFactory<NotificationBadgesBloc>(
+      () => NotificationBadgesBloc(getIt<NotificationsRepository>()),
     )
     ..registerLazySingleton<BusinessDetailRepository>(
       () => BusinessDetailRepository(getIt<NetworkClient>()),
@@ -560,9 +549,9 @@ Future<void> configureDependencies() async {
         getIt<SessionManager>(),
       ),
     )
-    ..registerFactory<MovieCubit>(() => MovieCubit(getIt<MovieRepository>()))
-    ..registerFactory<MovieRealtimeCubit>(
-      () => MovieRealtimeCubit(
+    ..registerFactory<MovieBloc>(() => MovieBloc(getIt<MovieRepository>()))
+    ..registerFactory<MovieRealtimeBloc>(
+      () => MovieRealtimeBloc(
         getIt<MovieRealtimeService>(),
         cursorStore: getIt<MovieRealtimeCursorStore>(),
       ),
@@ -602,5 +591,8 @@ Future<void> configureDependencies() async {
     )
     ..registerLazySingleton<BusinessNfcRepository>(
       () => BusinessNfcRepositoryImpl(getIt<BusinessNfcRemoteDataSource>()),
+    )
+    ..registerLazySingleton<BusinessPointRepository>(
+      () => BusinessPointRepository(getIt<NetworkClient>()),
     );
 }

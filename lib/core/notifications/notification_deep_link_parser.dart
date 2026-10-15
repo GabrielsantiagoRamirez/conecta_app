@@ -66,6 +66,9 @@ class NotificationDeepLinkParser {
   static String? _canonicalize(List<String> segments) {
     final lower = segments.map((item) => item.toLowerCase()).toList();
     final root = lower.first;
+    if (root == 'move' || root == 'ride' || root == 'tourism') {
+      return null;
+    }
 
     if (_matches(lower, ['movie', 'request'], id: true) ||
         _matches(lower, ['movie-requests'], id: true)) {
@@ -105,6 +108,10 @@ class NotificationDeepLinkParser {
     if (_matches(lower, ['movie', 'reservations'], id: true, tail: 'payment')) {
       return '/movie/reservations/${segments[2]}/payment';
     }
+    if (root == 'loyalty') return '/loyalty';
+    if (root == 'pay' && lower.length == 2) {
+      return '/pay/${segments.last}';
+    }
     if (_matches(lower, ['kids', 'request'], id: true)) {
       return '/master/payment-requests';
     }
@@ -122,28 +129,15 @@ class NotificationDeepLinkParser {
         lower[1] == 'payment-requests') {
       return '/master/payment-requests';
     }
-    if (lower.length == 2 && root == 'move' && lower[1] == 'driver') {
-      return '/move/driver';
+
+    if (_matches(lower, ['friends', 'requests'], id: true)) {
+      return '/friends/requests/${segments.last}';
     }
-    if (lower.length == 3 &&
-        root == 'move' &&
-        lower[1] == 'driver' &&
-        lower[2] == 'onboarding') {
-      return '/move/driver/onboarding';
+    if (root == 'friends' && lower.length == 1) {
+      return '/friends';
     }
-    if (lower.length == 4 &&
-        root == 'move' &&
-        lower[1] == 'driver' &&
-        lower[2] == 'onboarding' &&
-        {
-          'identity',
-          'license',
-          'vehicle',
-          'operations',
-          'review',
-          'status',
-        }.contains(lower[3])) {
-      return '/${lower.join('/')}';
+    if (root == 'commercial-trial' && lower.length == 1) {
+      return '/commercial-trial';
     }
 
     const rootsWithoutId = {
@@ -166,9 +160,6 @@ class NotificationDeepLinkParser {
       'payment_request',
       'bonus',
       'bonuses',
-      'move',
-      'ride',
-      'trip',
       'delivery',
       'orders',
       'reservations',

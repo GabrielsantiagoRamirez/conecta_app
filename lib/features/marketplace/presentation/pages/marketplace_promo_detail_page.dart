@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -12,106 +12,42 @@ import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../media/presentation/authenticated_media_image.dart';
-import '../../domain/entities/marketplace_models.dart';
 import '../../domain/repositories/marketplace_repository.dart';
+import '../bloc/marketplace_promo_detail_bloc.dart';
 
-class MarketplacePromoDetailPage extends StatefulWidget {
+class MarketplacePromoDetailPage extends StatelessWidget {
   const MarketplacePromoDetailPage({required this.promotionId, super.key});
 
   final int promotionId;
 
   @override
-  State<MarketplacePromoDetailPage> createState() =>
-      _MarketplacePromoDetailPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          MarketplacePromoDetailBloc(getIt<MarketplaceRepository>())
+            ..add(MarketplacePromoDetailLoad(promotionId)),
+      child: const _MarketplacePromoDetailView(),
+    );
+  }
 }
 
-class _MarketplacePromoDetailPageState
-    extends State<MarketplacePromoDetailPage> {
-  final _repo = getIt<MarketplaceRepository>();
-  MarketplacePromo? _promo;
-  MarketplaceBenefits? _benefits;
-  String? _error;
-  bool _loading = true;
-  int _quantity = 1;
-  String _paymentMethod = 'CIERVO';
-  bool _favoriteBusy = false;
+class _MarketplacePromoDetailView extends StatelessWidget {
+  const _MarketplacePromoDetailView();
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repo.promotion(widget.promotionId);
-    await result.when(
-      success: (promo) async {
-        _promo = promo;
-        await _repo.recordView(promo.id);
-        await _repo.recordClick(promo.id);
-        await _refreshBenefits();
-      },
-      failure: (error) async {
-        _error = UserErrorMessage.from(error);
-      },
-    );
-    if (mounted) setState(() => _loading = false);
-  }
-
-  Future<void> _refreshBenefits() async {
-    final promo = _promo;
+  Future<void> _share(BuildContext context, MarketplacePromoDetailState state) async {
+    final promo = state.promo;
     if (promo == null) return;
-    final result = await _repo.calculateBenefits(
-      promotionId: promo.id,
-      quantity: _quantity,
-      paymentMethod: _paymentMethod,
+    context.read<MarketplacePromoDetailBloc>().add(
+      const MarketplacePromoDetailShare(),
     );
-    result.when(
-      success: (benefits) {
-        if (mounted) setState(() => _benefits = benefits);
-      },
-      failure: (_) {},
-    );
-  }
-
-  Future<void> _toggleFavorite() async {
-    final promo = _promo;
-    if (promo == null || _favoriteBusy) return;
-    setState(() => _favoriteBusy = true);
-    final result = promo.isFavorite
-        ? await _repo.removeFavorite(promo.id)
-        : await _repo.addFavorite(promo.id);
-    result.when(
-      success: (_) {
-        setState(() {
-          _promo = promo.copyWith(isFavorite: !promo.isFavorite);
-        });
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
-    if (mounted) setState(() => _favoriteBusy = false);
-  }
-
-  Future<void> _share() async {
-    final promo = _promo;
-    if (promo == null) return;
-    await _repo.recordShare(promo.id);
     await CiervoShare.shareText(
       '${promo.title} en ${promo.businessName} · CIERVO Marketplace',
       subject: promo.title,
     );
   }
 
-  Future<void> _reserve() async {
-    final promo = _promo;
+  Future<void> _reserve(BuildContext context, MarketplacePromoDetailState state) async {
+    final promo = state.promo;
     if (promo == null) return;
     final date = await showDatePicker(
       context: context,
@@ -119,63 +55,92 @@ class _MarketplacePromoDetailPageState
       lastDate: DateTime.now().add(const Duration(days: 90)),
       initialDate: DateTime.now().add(const Duration(days: 1)),
     );
-    if (date == null || !mounted) return;
+    if (date == null || !context.mounted) return;
     final time = await showTimePicker(
       context: context,
       initialTime: const TimeOfDay(hour: 20, minute: 0),
     );
-    if (!mounted) return;
-    final result = await _repo.createReservation(
-      promotionId: promo.id,
-      date: date,
-      time: time == null
-          ? null
-          : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
-      people: _quantity.clamp(1, 20),
-    );
-    if (!mounted) return;
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Reserva creada.')));
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    if (!context.mounted) return;
+    context.read<MarketplacePromoDetailBloc>().add(
+      MarketplacePromoDetailReserve(
+        date: date,
+        time: time == null
+            ? null
+            : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
+    return BlocConsumer<MarketplacePromoDetailBloc, MarketplacePromoDetailState>(
+      listenWhen: (previous, next) => previous.noticeSeq != next.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        return _PromoBody(
+          state: state,
+          onShare: () => _share(context, state),
+          onReserve: () => _reserve(context, state),
+        );
+      },
+    );
+  }
+}
+
+class _PromoBody extends StatelessWidget {
+  const _PromoBody({
+    required this.state,
+    required this.onShare,
+    required this.onReserve,
+  });
+
+  final MarketplacePromoDetailState state;
+  final VoidCallback onShare;
+  final VoidCallback onReserve;
+
+  @override
+  Widget build(BuildContext context) {
+    final loading =
+        state.status == MarketplacePromoDetailStatus.loading ||
+        state.status == MarketplacePromoDetailStatus.initial;
+    if (loading) {
       return const Scaffold(
         body: Center(child: CiervoLoadingState(itemCount: 3)),
       );
     }
-    if (_error != null || _promo == null) {
+    if (state.status == MarketplacePromoDetailStatus.failure ||
+        state.promo == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Promoción')),
         body: CiervoErrorState(
           title: 'No pudimos cargar la promo',
-          description: _error ?? 'Intenta de nuevo.',
-          onRetry: _load,
+          description: state.errorMessage ?? 'Intenta de nuevo.',
+          onRetry: () => context.read<MarketplacePromoDetailBloc>().add(
+            MarketplacePromoDetailLoad(state.promotionId),
+          ),
         ),
       );
     }
 
-    final promo = _promo!;
+    final promo = state.promo!;
     final price = promo.offerPrice ?? promo.price;
-    final benefits = _benefits;
+    final benefits = state.benefits;
+    final bloc = context.read<MarketplacePromoDetailBloc>();
 
     return Scaffold(
       appBar: AppBar(
         title: Text(promo.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
           IconButton(
-            onPressed: _toggleFavorite,
+            onPressed: state.favoriteBusy
+                ? null
+                : () => bloc.add(const MarketplacePromoDetailToggleFavorite()),
             icon: promo.isFavorite
                 ? Image.asset(
                     'assets/notifications/ciervo_logo_gold.png',
@@ -187,7 +152,7 @@ class _MarketplacePromoDetailPageState
                 : const Icon(Icons.pets_outlined),
             color: promo.isFavorite ? AppColors.primary : null,
           ),
-          IconButton(onPressed: _share, icon: const Icon(Icons.share_outlined)),
+          IconButton(onPressed: onShare, icon: const Icon(Icons.share_outlined)),
         ],
       ),
       body: ListView(
@@ -255,20 +220,18 @@ class _MarketplacePromoDetailPageState
               const Text('Cantidad'),
               const Spacer(),
               IconButton(
-                onPressed: _quantity <= 1
+                onPressed: state.quantity <= 1
                     ? null
-                    : () async {
-                        setState(() => _quantity--);
-                        await _refreshBenefits();
-                      },
+                    : () => bloc.add(
+                        MarketplacePromoDetailSetQuantity(state.quantity - 1),
+                      ),
                 icon: const Icon(Icons.remove_circle_outline),
               ),
-              Text('$_quantity', style: AppTextStyles.title),
+              Text('${state.quantity}', style: AppTextStyles.title),
               IconButton(
-                onPressed: () async {
-                  setState(() => _quantity++);
-                  await _refreshBenefits();
-                },
+                onPressed: () => bloc.add(
+                  MarketplacePromoDetailSetQuantity(state.quantity + 1),
+                ),
                 icon: const Icon(Icons.add_circle_outline),
               ),
             ],
@@ -280,11 +243,10 @@ class _MarketplacePromoDetailPageState
               for (final method in const ['CIERVO', 'CONTACT', 'PENDING'])
                 ChoiceChip(
                   label: Text(method),
-                  selected: _paymentMethod == method,
-                  onSelected: (_) async {
-                    setState(() => _paymentMethod = method);
-                    await _refreshBenefits();
-                  },
+                  selected: state.paymentMethod == method,
+                  onSelected: (_) => bloc.add(
+                    MarketplacePromoDetailSetPaymentMethod(method),
+                  ),
                 ),
             ],
           ),
@@ -351,7 +313,7 @@ class _MarketplacePromoDetailPageState
             CiervoButton(
               label: 'Reservar',
               icon: Icons.event_available_outlined,
-              onPressed: _reserve,
+              onPressed: onReserve,
             ),
           const SizedBox(height: AppSpacing.sm),
           CiervoButton(
@@ -359,7 +321,10 @@ class _MarketplacePromoDetailPageState
             icon: Icons.shopping_bag_outlined,
             onPressed: () => context.push(
               '/marketplace/promos/${promo.id}/checkout',
-              extra: {'quantity': _quantity, 'paymentMethod': _paymentMethod},
+              extra: {
+                'quantity': state.quantity,
+                'paymentMethod': state.paymentMethod,
+              },
             ),
           ),
         ],

@@ -1,11 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/ciervo_date_picker.dart';
 import '../../../../core/utils/display_labels.dart';
@@ -15,6 +15,7 @@ import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../media/data/media_repository.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/delivery_apply_bloc.dart';
 
 const _vehicles = <String, String>{
   'Bike': 'Bicicleta',
@@ -22,13 +23,28 @@ const _vehicles = <String, String>{
   'Car': 'Carro',
 };
 
-class DeliveryApplyPage extends StatefulWidget {
+class DeliveryApplyPage extends StatelessWidget {
   const DeliveryApplyPage({super.key});
+
   @override
-  State<DeliveryApplyPage> createState() => _DeliveryApplyPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => DeliveryApplyBloc(
+      getIt<DeliveryRepository>(),
+      profileRepository: getIt<ProfileRepository>(),
+      mediaRepository: getIt<MediaRepository>(),
+    )..add(const DeliveryApplyStarted()),
+    child: const _DeliveryApplyForm(),
+  );
 }
 
-class _DeliveryApplyPageState extends State<DeliveryApplyPage> {
+class _DeliveryApplyForm extends StatefulWidget {
+  const _DeliveryApplyForm();
+
+  @override
+  State<_DeliveryApplyForm> createState() => _DeliveryApplyFormState();
+}
+
+class _DeliveryApplyFormState extends State<_DeliveryApplyForm> {
   final _key = GlobalKey<FormState>();
   final _document = TextEditingController();
   final _phone = TextEditingController();
@@ -43,20 +59,14 @@ class _DeliveryApplyPageState extends State<DeliveryApplyPage> {
   String? _vehiclePhotoPath;
   String? _vehiclePhotoName;
   bool _confirmsFrontPlate = false;
-  bool _loadingProfile = true;
-  bool _saving = false;
+  int _seenPrefill = 0;
+  int _seenMessage = 0;
 
   bool get _needsPlate => _vehicle == 'Motorcycle' || _vehicle == 'Car';
   bool get _needsBrandModel => _vehicle == 'Motorcycle' || _vehicle == 'Car';
 
   List<AdultDocumentOption> get _documentOptions =>
       CountryRegistration.adultDocumentOptions(_countryCode);
-
-  @override
-  void initState() {
-    super.initState();
-    _prefillFromProfile();
-  }
 
   @override
   void dispose() {
@@ -69,248 +79,268 @@ class _DeliveryApplyPageState extends State<DeliveryApplyPage> {
     super.dispose();
   }
 
-  Future<void> _prefillFromProfile() async {
-    final result = await getIt<ProfileRepository>().getMe();
-    if (!mounted) return;
-    result.when(
-      success: (profile) {
-        final country = (profile.countryCode ?? '').trim().toUpperCase();
-        final options = CountryRegistration.adultDocumentOptions(
-          country.isNotEmpty ? country : _countryCode,
-        );
-        final savedType = (profile.documentType ?? '').trim().toUpperCase();
-        final matchedType = options
-            .where((item) => item.code.toUpperCase() == savedType)
-            .map((item) => item.code)
-            .firstOrNull;
-
-        setState(() {
-          _countryCode = country.isNotEmpty ? country : _countryCode;
-          if ((profile.identityDocument ?? '').trim().isNotEmpty) {
-            _document.text = profile.identityDocument!.trim();
-          }
-          if (profile.phone.trim().isNotEmpty) {
-            _phone.text = profile.phone.trim();
-          }
-          if (profile.birthDate != null) {
-            _birthDate = profile.birthDate;
-          }
-          _documentType = matchedType ?? options.firstOrNull?.code;
-          _loadingProfile = false;
-        });
-      },
-      failure: (_) => setState(() {
-        _documentType = _documentOptions.firstOrNull?.code;
-        _loadingProfile = false;
-      }),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Inscripción domiciliario')),
-    body: AbsorbPointer(
-      absorbing: _saving || _loadingProfile,
-      child: ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          const CiervoCard(
-            child: Text(
-              'Completa tus datos. Revisaremos tu solicitud antes de activar tu perfil.',
-            ),
-          ),
-          if (_loadingProfile) ...[
-            const SizedBox(height: AppSpacing.lg),
-            const LinearProgressIndicator(),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Cargando tus datos de perfil…',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          Form(
-            key: _key,
-            child: Column(
+  Widget build(BuildContext context) {
+    return BlocConsumer<DeliveryApplyBloc, DeliveryApplyState>(
+      listenWhen: (previous, current) =>
+          previous.prefillNonce != current.prefillNonce ||
+          previous.messageNonce != current.messageNonce,
+      listener: (context, state) {
+        if (state.prefillNonce != _seenPrefill) {
+          _seenPrefill = state.prefillNonce;
+          final prefill = state.prefill;
+          if (prefill != null) {
+            setState(() {
+              _countryCode = prefill.countryCode;
+              if (prefill.documentNumber.isNotEmpty) {
+                _document.text = prefill.documentNumber;
+              }
+              if (prefill.phone.isNotEmpty) _phone.text = prefill.phone;
+              if (prefill.birthDate != null) _birthDate = prefill.birthDate;
+              _documentType = prefill.documentType;
+            });
+          }
+        }
+        if (state.messageNonce != _seenMessage) {
+          _seenMessage = state.messageNonce;
+          if (state.message != null) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(state.message!)));
+          }
+          if (state.submitted) Navigator.of(context).pop();
+        }
+      },
+      builder: (context, blocState) {
+        final saving = blocState.saving;
+        final loadingProfile = blocState.loadingProfile;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Inscripción domiciliario')),
+          body: AbsorbPointer(
+            absorbing: saving || loadingProfile,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
               children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.cake_outlined),
-                  title: Text(
-                    _birthDate == null
-                        ? 'Fecha de nacimiento'
-                        : '${_birthDate!.day.toString().padLeft(2, '0')}/${_birthDate!.month.toString().padLeft(2, '0')}/${_birthDate!.year}',
-                  ),
-                  subtitle: _birthDate != null
-                      ? const Text('Tomada de tu perfil (puedes cambiarla)')
-                      : const Text('Selecciona tu fecha de nacimiento'),
-                  trailing: const Icon(Icons.calendar_month),
-                  onTap: _pickDate,
-                ),
-                DropdownButtonFormField<String>(
-                  key: ValueKey('document-$_documentType-$_countryCode'),
-                  initialValue: _documentType,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo de documento',
-                  ),
-                  items: _documentOptions
-                      .map(
-                        (item) => DropdownMenuItem(
-                          value: item.code,
-                          child: Text(item.label),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() => _documentType = value),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Selecciona el tipo de documento.'
-                      : null,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextFormField(
-                  controller: _document,
-                  decoration: const InputDecoration(
-                    labelText: 'Número de documento',
-                    helperText: 'Se completa con tu perfil si ya lo tienes',
-                  ),
-                  validator: (v) =>
-                      InputValidators.requiredText(v ?? '', 'tu documento'),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextFormField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'Teléfono',
-                    helperText: 'Se completa con tu perfil si ya lo tienes',
-                  ),
-                  validator: (v) => InputValidators.phone(v ?? ''),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue: _vehicle,
-                  decoration: const InputDecoration(
-                    labelText: 'Tipo de vehículo',
-                  ),
-                  items: _vehicles.entries
-                      .map(
-                        (entry) => DropdownMenuItem(
-                          value: entry.key,
-                          child: Text(entry.value),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() {
-                    _vehicle = v ?? 'Bike';
-                    if (!_needsBrandModel) {
-                      _brand.clear();
-                      _model.clear();
-                      _plate.clear();
-                    }
-                  }),
-                ),
-                if (_needsPlate) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: _plate,
-                    textCapitalization: TextCapitalization.characters,
-                    decoration: InputDecoration(
-                      labelText:
-                          'Placa de la ${DisplayLabels.vehicleType(_vehicle).toLowerCase()}',
-                    ),
-                    validator: (v) => _needsPlate
-                        ? InputValidators.requiredText(v ?? '', 'la placa')
-                        : null,
-                  ),
-                ],
-                if (_needsBrandModel) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: _brand,
-                    decoration: const InputDecoration(labelText: 'Marca'),
-                    validator: (v) => _needsBrandModel
-                        ? InputValidators.requiredText(v ?? '', 'la marca')
-                        : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: _model,
-                    decoration: const InputDecoration(labelText: 'Modelo'),
-                    validator: (v) => _needsBrandModel
-                        ? InputValidators.requiredText(v ?? '', 'el modelo')
-                        : null,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    controller: _color,
-                    decoration: const InputDecoration(
-                      labelText: 'Color (opcional)',
-                    ),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.md),
-                Align(
-                  alignment: Alignment.centerLeft,
+                const CiervoCard(
                   child: Text(
-                    'Foto frontal del vehículo',
-                    style: Theme.of(context).textTheme.titleSmall,
+                    'Completa tus datos. Revisaremos tu solicitud antes de activar tu perfil.',
                   ),
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Debe mostrar el frente del vehículo con la placa claramente '
-                  'legible para la revisión del Superadmin.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                OutlinedButton.icon(
-                  onPressed: _pickVehiclePhoto,
-                  icon: const Icon(Icons.photo_camera_outlined),
-                  label: Text(
-                    _vehiclePhotoPath == null
-                        ? 'Tomar / subir foto frontal + placa'
-                        : 'Cambiar foto frontal',
-                  ),
-                ),
-                if (_vehiclePhotoPath != null) ...[
+                if (loadingProfile) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  const LinearProgressIndicator(),
                   const SizedBox(height: AppSpacing.sm),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.file(
-                      File(_vehiclePhotoPath!),
-                      height: 160,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
+                  Text(
+                    'Cargando tus datos de perfil…',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _confirmsFrontPlate,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Confirmo que esta foto es el frente del vehículo '
-                    'con la placa legible',
-                  ),
-                  onChanged: (value) =>
-                      setState(() => _confirmsFrontPlate = value ?? false),
-                ),
                 const SizedBox(height: AppSpacing.lg),
-                CiervoButton(
-                  label: _saving ? 'Enviando…' : 'Enviar solicitud',
-                  icon: Icons.send_outlined,
-                  state: _saving
-                      ? CiervoButtonState.loading
-                      : CiervoButtonState.normal,
-                  onPressed: _submit,
+                Form(
+                  key: _key,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.cake_outlined),
+                        title: Text(
+                          _birthDate == null
+                              ? 'Fecha de nacimiento'
+                              : '${_birthDate!.day.toString().padLeft(2, '0')}/${_birthDate!.month.toString().padLeft(2, '0')}/${_birthDate!.year}',
+                        ),
+                        subtitle: _birthDate != null
+                            ? const Text(
+                                'Tomada de tu perfil (puedes cambiarla)',
+                              )
+                            : const Text('Selecciona tu fecha de nacimiento'),
+                        trailing: const Icon(Icons.calendar_month),
+                        onTap: _pickDate,
+                      ),
+                      DropdownButtonFormField<String>(
+                        key: ValueKey('document-$_documentType-$_countryCode'),
+                        initialValue: _documentType,
+                        decoration: const InputDecoration(
+                          labelText: 'Tipo de documento',
+                        ),
+                        items: _documentOptions
+                            .map(
+                              (item) => DropdownMenuItem(
+                                value: item.code,
+                                child: Text(item.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) =>
+                            setState(() => _documentType = value),
+                        validator: (value) =>
+                            value == null || value.trim().isEmpty
+                            ? 'Selecciona el tipo de documento.'
+                            : null,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _document,
+                        decoration: const InputDecoration(
+                          labelText: 'Número de documento',
+                          helperText:
+                              'Se completa con tu perfil si ya lo tienes',
+                        ),
+                        validator: (v) => InputValidators.requiredText(
+                          v ?? '',
+                          'tu documento',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _phone,
+                        keyboardType: TextInputType.phone,
+                        decoration: const InputDecoration(
+                          labelText: 'Teléfono',
+                          helperText:
+                              'Se completa con tu perfil si ya lo tienes',
+                        ),
+                        validator: (v) => InputValidators.phone(v ?? ''),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      DropdownButtonFormField<String>(
+                        initialValue: _vehicle,
+                        decoration: const InputDecoration(
+                          labelText: 'Tipo de vehículo',
+                        ),
+                        items: _vehicles.entries
+                            .map(
+                              (entry) => DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() {
+                          _vehicle = v ?? 'Bike';
+                          if (!_needsBrandModel) {
+                            _brand.clear();
+                            _model.clear();
+                            _plate.clear();
+                          }
+                        }),
+                      ),
+                      if (_needsPlate) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _plate,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText:
+                                'Placa de la ${DisplayLabels.vehicleType(_vehicle).toLowerCase()}',
+                          ),
+                          validator: (v) => _needsPlate
+                              ? InputValidators.requiredText(
+                                  v ?? '',
+                                  'la placa',
+                                )
+                              : null,
+                        ),
+                      ],
+                      if (_needsBrandModel) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _brand,
+                          decoration: const InputDecoration(labelText: 'Marca'),
+                          validator: (v) => _needsBrandModel
+                              ? InputValidators.requiredText(
+                                  v ?? '',
+                                  'la marca',
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _model,
+                          decoration: const InputDecoration(
+                            labelText: 'Modelo',
+                          ),
+                          validator: (v) => _needsBrandModel
+                              ? InputValidators.requiredText(
+                                  v ?? '',
+                                  'el modelo',
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          controller: _color,
+                          decoration: const InputDecoration(
+                            labelText: 'Color (opcional)',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Foto frontal del vehículo',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Debe mostrar el frente del vehículo con la placa claramente '
+                        'legible para la revisión del Superadmin.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      OutlinedButton.icon(
+                        onPressed: _pickVehiclePhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: Text(
+                          _vehiclePhotoPath == null
+                              ? 'Tomar / subir foto frontal + placa'
+                              : 'Cambiar foto frontal',
+                        ),
+                      ),
+                      if (_vehiclePhotoPath != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.file(
+                            File(_vehiclePhotoPath!),
+                            height: 160,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ],
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _confirmsFrontPlate,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        title: const Text(
+                          'Confirmo que esta foto es el frente del vehículo '
+                          'con la placa legible',
+                        ),
+                        onChanged: (value) => setState(
+                          () => _confirmsFrontPlate = value ?? false,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      CiervoButton(
+                        label: saving ? 'Enviando…' : 'Enviar solicitud',
+                        icon: Icons.send_outlined,
+                        state: saving
+                            ? CiervoButtonState.loading
+                            : CiervoButtonState.normal,
+                        onPressed: _submit,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
+        );
+      },
+    );
+  }
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
@@ -375,57 +405,22 @@ class _DeliveryApplyPageState extends State<DeliveryApplyPage> {
       return;
     }
 
-    setState(() => _saving = true);
-    String? vehicleMediaId;
-    final upload = await getIt<MediaRepository>().upload(
-      path: _vehiclePhotoPath!,
-      fileName: _vehiclePhotoName ?? 'vehicle-front.jpg',
-    );
-    final failed = upload.when(
-      success: (asset) {
-        vehicleMediaId = asset.id;
-        return false;
-      },
-      failure: (_) => true,
-    );
-    if (failed || vehicleMediaId == null) {
-      if (mounted) {
-        setState(() => _saving = false);
-        _message('No pudimos subir la foto del vehículo. Intenta de nuevo.');
-      }
-      return;
-    }
-
-    final mediaId = int.tryParse(vehicleMediaId!);
-    final d = _birthDate!;
-    final payload = <String, dynamic>{
-      'birthDate':
-          '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
-      'documentType': _documentType,
-      'documentNumber': _document.text.trim(),
-      'phone': _phone.text.trim(),
-      'vehicleType': _vehicle,
-      'vehiclePhotoMediaId': mediaId ?? vehicleMediaId,
-      'confirmsFrontShowsReadablePlate': true,
-      if (_needsPlate) 'vehiclePlate': _plate.text.trim().toUpperCase(),
-      if (_needsBrandModel) ...{
-        'vehicleBrand': _brand.text.trim(),
-        'vehicleModel': _model.text.trim(),
-      },
-      if (_color.text.trim().isNotEmpty) 'vehicleColor': _color.text.trim(),
-    };
-
-    final result = await getIt<DeliveryRepository>().apply(payload);
-    if (!mounted) return;
-    result.when(
-      success: (_) {
-        _message('Solicitud enviada correctamente.');
-        Navigator.of(context).pop();
-      },
-      failure: (e) {
-        setState(() => _saving = false);
-        _message(UserErrorMessage.from(e));
-      },
+    context.read<DeliveryApplyBloc>().add(
+      DeliveryApplySubmitted(
+        birthDate: _birthDate!,
+        documentType: _documentType!,
+        documentNumber: _document.text,
+        phone: _phone.text,
+        vehicleType: _vehicle,
+        vehiclePhotoPath: _vehiclePhotoPath!,
+        vehiclePhotoName: _vehiclePhotoName ?? 'vehicle-front.jpg',
+        needsPlate: _needsPlate,
+        needsBrandModel: _needsBrandModel,
+        plate: _plate.text,
+        brand: _brand.text,
+        model: _model.text,
+        color: _color.text,
+      ),
     );
   }
 

@@ -40,9 +40,9 @@ abstract final class ErrorMapper {
         : const <String, dynamic>{};
     final problem = ProblemDetailsModel.fromJson(map);
     final backendMessage = map.isNotEmpty
-        ? problem.safeMessage ??
+        ? _nonEmptyString(map['msg']) ??
+              problem.safeMessage ??
               map['message']?.toString() ??
-              map['msg']?.toString() ??
               map['error']?.toString()
         : null;
     final correlationId =

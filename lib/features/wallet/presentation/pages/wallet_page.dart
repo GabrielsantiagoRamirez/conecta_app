@@ -16,11 +16,13 @@ import '../../../notifications/presentation/pages/notifications_page.dart';
 import '../../../payments/presentation/pages/payments_history_page.dart';
 import '../../../pins/presentation/pages/pin_p2p_pay_page.dart';
 import '../../../pins/presentation/pages/pins_page.dart';
+import '../../../payment_engine/presentation/pages/payment_engine_home_page.dart';
 import '../../domain/entities/payment_request.dart';
 import '../../domain/entities/wallet_card.dart';
 import '../../domain/entities/wallet_transaction.dart';
 import '../../domain/repositories/wallet_repository.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
 import '../widgets/ciervo_digital_card.dart';
 import '../widgets/premium_wallet_dashboard.dart';
@@ -36,7 +38,8 @@ class WalletPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>())..load(),
+      create: (_) =>
+          WalletBloc(getIt<WalletRepository>())..add(const WalletLoad()),
       child: const _WalletView(),
     );
   }
@@ -47,7 +50,7 @@ class _WalletView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<WalletCubit, WalletState>(
+    return BlocConsumer<WalletBloc, WalletState>(
       listener: (context, state) {
         final message = state.errorMessage ?? state.successMessage;
         if (message != null) {
@@ -57,7 +60,7 @@ class _WalletView extends StatelessWidget {
         }
       },
       builder: (context, state) {
-        final cubit = context.read<WalletCubit>();
+        final cubit = context.read<WalletBloc>();
         return Scaffold(
           backgroundColor:
               state.status == WalletStatus.loaded ||
@@ -88,7 +91,16 @@ class _WalletView extends StatelessWidget {
                   ],
                 ),
           body: RefreshIndicator(
-            onRefresh: cubit.load,
+            onRefresh: () {
+              final done = cubit.stream.firstWhere(
+                (next) =>
+                    next.status == WalletStatus.loaded ||
+                    next.status == WalletStatus.empty ||
+                    next.status == WalletStatus.failure,
+              );
+              cubit.add(const WalletLoad());
+              return done;
+            },
             child:
                 state.status == WalletStatus.loaded ||
                     state.status == WalletStatus.actionLoading
@@ -111,7 +123,7 @@ class _WalletView extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, WalletState state) {
-    final cubit = context.read<WalletCubit>();
+    final cubit = context.read<WalletBloc>();
     return switch (state.status) {
       WalletStatus.initial ||
       WalletStatus.loading => const CiervoLoadingState(itemCount: 5),
@@ -129,7 +141,7 @@ class _WalletView extends StatelessWidget {
       WalletStatus.failure => CiervoErrorState(
         title: 'No pudimos cargar tu wallet',
         description: state.errorMessage ?? 'Intenta nuevamente.',
-        onRetry: cubit.load,
+        onRetry: () => cubit.add(const WalletLoad()),
       ),
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -159,7 +171,7 @@ class _WalletView extends StatelessWidget {
                 return _WalletCardTile(
                   card: card,
                   selected: state.selectedCard?.id == card.id,
-                  onTap: () => cubit.selectCard(card),
+                  onTap: () => cubit.add(WalletSelectCard(card)),
                 );
               },
             ),
@@ -280,7 +292,7 @@ class _QuickActions extends StatelessWidget {
                     ),
                   );
                   if (context.mounted) {
-                    await context.read<WalletCubit>().load();
+                    context.read<WalletBloc>().add(const WalletLoad());
                   }
                 },
         ),
@@ -301,10 +313,19 @@ class _QuickActions extends StatelessWidget {
           ),
         ),
         _ActionChipButton(
-          label: 'Pinduck',
+          label: 'Pindunk',
           icon: Icons.request_page_outlined,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => const RequestMoneyPage()),
+          ),
+        ),
+        _ActionChipButton(
+          label: 'Link de pago',
+          icon: Icons.qr_code_2_outlined,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const PaymentEngineHomePage(),
+            ),
           ),
         ),
         _ActionChipButton(
@@ -346,7 +367,7 @@ class _QuickActions extends StatelessWidget {
           ),
         ),
         _ActionChipButton(
-          label: 'Historial',
+          label: 'Estado de cuenta',
           icon: Icons.timeline_outlined,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
@@ -515,7 +536,7 @@ class _CardActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<WalletCubit>();
+    final cubit = context.read<WalletBloc>();
     return CiervoCard(
       child: Wrap(
         spacing: AppSpacing.sm,
@@ -524,7 +545,7 @@ class _CardActions extends StatelessWidget {
           _ActionChipButton(
             label: 'Principal',
             icon: Icons.star_outline,
-            onTap: () => cubit.setPrimary(card.id),
+            onTap: () => cubit.add(WalletSetPrimary(card.id)),
           ),
           _ActionChipButton(
             label: card.isBlocked ? 'Desbloquear' : 'Bloquear',
@@ -535,8 +556,8 @@ class _CardActions extends StatelessWidget {
               context,
               card.isBlocked ? 'Desbloquear tarjeta' : 'Bloquear tarjeta',
               card.isBlocked
-                  ? () => cubit.unblock(card.id)
-                  : () => cubit.block(card.id),
+                  ? () => cubit.add(WalletUnblock(card.id))
+                  : () => cubit.add(WalletBlock(card.id)),
             ),
           ),
           _ActionChipButton(
@@ -545,7 +566,7 @@ class _CardActions extends StatelessWidget {
             onTap: () => _confirm(
               context,
               'Eliminar tarjeta',
-              () => cubit.delete(card.id),
+              () => cubit.add(WalletDelete(card.id)),
             ),
           ),
         ],

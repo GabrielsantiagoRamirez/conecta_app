@@ -73,8 +73,18 @@ class GeoPlaceDetails {
     }
 
     return GeoPlaceDetails(
-      latitude: d(json['latitude'] ?? json['lat']) ?? 0,
-      longitude: d(json['longitude'] ?? json['lng'] ?? json['lon']) ?? 0,
+      latitude:
+          d(json['latitude'] ?? json['lat']) ??
+          d(_nested(json, const ['location', 'latitude'])) ??
+          d(_nested(json, const ['location', 'lat'])) ??
+          d(_nested(json, const ['geometry', 'location', 'lat'])) ??
+          0,
+      longitude:
+          d(json['longitude'] ?? json['lng'] ?? json['lon']) ??
+          d(_nested(json, const ['location', 'longitude'])) ??
+          d(_nested(json, const ['location', 'lng'])) ??
+          d(_nested(json, const ['geometry', 'location', 'lng'])) ??
+          0,
       formattedAddress: s(
         json['formattedAddress'] ?? json['description'] ?? json['address'],
       ),
@@ -99,4 +109,13 @@ class GeoPlaceDetails {
 
   String get displayAddress =>
       formattedAddress ?? name ?? '$latitude, $longitude';
+}
+
+Object? _nested(Map<String, dynamic> json, List<String> path) {
+  Object? current = json;
+  for (final key in path) {
+    if (current is! Map) return null;
+    current = current[key];
+  }
+  return current;
 }

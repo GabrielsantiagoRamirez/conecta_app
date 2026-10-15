@@ -354,6 +354,7 @@ class WalletTicket {
     this.currency = 'COP',
     this.seatIds = const [],
     this.imageUrl,
+    this.giftId,
   });
 
   factory WalletTicket.fromJson(Map<String, dynamic> json) => WalletTicket(
@@ -370,6 +371,7 @@ class WalletTicket {
     currency: _nullableString(json['currency']) ?? 'COP',
     seatIds: _strings(json['seatIds'] ?? json['seats']),
     imageUrl: _nullableString(json['imageUrl'] ?? json['posterUrl']),
+    giftId: _nullableString(json['giftId'] ?? json['pendingGiftId']),
   );
 
   final String ticketId;
@@ -383,6 +385,7 @@ class WalletTicket {
   final String currency;
   final List<String> seatIds;
   final String? imageUrl;
+  final String? giftId;
 }
 
 class CreateTicketCommand {

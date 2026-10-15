@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/di/service_locator.dart';
-import '../../../core/errors/user_error_message.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../shared/widgets/ciervo_button.dart';
 import '../data/staff_orders_repository.dart';
 import '../domain/staff_order.dart';
+import 'bloc/staff_orders_bloc.dart';
 
-class StaffOrderDetailPage extends StatefulWidget {
+class StaffOrderDetailPage extends StatelessWidget {
   const StaffOrderDetailPage({
     required this.businessId,
     required this.orderId,
@@ -20,109 +21,118 @@ class StaffOrderDetailPage extends StatefulWidget {
   final bool canManage;
 
   @override
-  State<StaffOrderDetailPage> createState() => _StaffOrderDetailPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => StaffOrdersBloc(getIt<StaffOrdersRepository>())
+        ..add(
+          StaffOrderDetailStarted(businessId: businessId, orderId: orderId),
+        ),
+      child: _StaffOrderDetailView(orderId: orderId, canManage: canManage),
+    );
+  }
 }
 
-class _StaffOrderDetailPageState extends State<StaffOrderDetailPage> {
-  StaffOrder? _order;
-  String? _error;
-  bool _loading = true;
-  bool _acting = false;
+class _StaffOrderDetailView extends StatelessWidget {
+  const _StaffOrderDetailView({required this.orderId, required this.canManage});
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await getIt<StaffOrdersRepository>().order(
-      businessId: widget.businessId,
-      orderId: widget.orderId,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (order) => setState(() {
-        _order = order;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
+  final String orderId;
+  final bool canManage;
 
   @override
   Widget build(BuildContext context) {
-    final order = _order;
-    return Scaffold(
-      appBar: AppBar(title: Text('Pedido #${widget.orderId}')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-          ? Center(child: Text(_error!))
-          : order == null
-          ? const Center(child: Text('Pedido no encontrado.'))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                children: [
-                  Text(
-                    order.reference.isEmpty
-                        ? 'Pedido #${order.id}'
-                        : order.reference,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  _line('Estado', staffOrderStatusLabel(order.status)),
-                  _line('Cliente', order.customerName),
-                  _line('Telefono', order.customerPhone),
-                  _line('Direccion', order.deliveryAddress),
-                  _line('Total', '\$${order.total}'),
-                  if (order.notes != null) _line('Notas', order.notes!),
-                  if (order.deliveryPersonName != null)
-                    _line('Domiciliario', order.deliveryPersonName!),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text('Items', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: AppSpacing.sm),
-                  ...order.items.map(
-                    (item) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(item.productName),
-                      subtitle: Text('${item.quantity} x \$${item.unitPrice}'),
-                      trailing: Text('\$${item.totalPrice}'),
+    return BlocConsumer<StaffOrdersBloc, StaffOrdersState>(
+      listenWhen: (previous, current) => previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        final order = state.order;
+        final loading =
+            state.status == StaffOrdersStatus.initial ||
+            state.status == StaffOrdersStatus.loading;
+        return Scaffold(
+          appBar: AppBar(title: Text('Pedido #$orderId')),
+          body: loading
+              ? const Center(child: CircularProgressIndicator())
+              : state.errorMessage != null
+              ? Center(child: Text(state.errorMessage!))
+              : order == null
+              ? const Center(child: Text('Pedido no encontrado.'))
+              : RefreshIndicator(
+                  onRefresh: () async => context.read<StaffOrdersBloc>().add(
+                    StaffOrderDetailStarted(
+                      businessId: state.businessId,
+                      orderId: state.orderId,
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  if (widget.canManage)
-                    ..._actionsFor(order.status).map(
-                      (action) => Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: CiervoButton(
-                          label: action.label,
-                          icon: action.icon,
-                          state: _acting
-                              ? CiervoButtonState.loading
-                              : CiervoButtonState.normal,
-                          variant: action.status == 'rejected'
-                              ? CiervoButtonVariant.secondary
-                              : CiervoButtonVariant.primary,
-                          onPressed: _acting
-                              ? null
-                              : () => _updateStatus(action.status),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: [
+                      Text(
+                        order.reference.isEmpty
+                            ? 'Pedido #${order.id}'
+                            : order.reference,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _line('Estado', staffOrderStatusLabel(order.status)),
+                      _line('Cliente', order.customerName),
+                      _line('Telefono', order.customerPhone),
+                      _line('Direccion', order.deliveryAddress),
+                      _line('Total', '\$${order.total}'),
+                      if (order.notes != null) _line('Notas', order.notes!),
+                      if (order.deliveryPersonName != null)
+                        _line('Domiciliario', order.deliveryPersonName!),
+                      const SizedBox(height: AppSpacing.lg),
+                      Text(
+                        'Items',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ...order.items.map(
+                        (item) => ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(item.productName),
+                          subtitle: Text(
+                            '${item.quantity} x \$${item.unitPrice}',
+                          ),
+                          trailing: Text('\$${item.totalPrice}'),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ),
+                      const SizedBox(height: AppSpacing.lg),
+                      if (canManage)
+                        ..._actionsFor(order.status).map(
+                          (action) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
+                            child: CiervoButton(
+                              label: action.label,
+                              icon: action.icon,
+                              state: state.acting
+                                  ? CiervoButtonState.loading
+                                  : CiervoButtonState.normal,
+                              variant: action.status == 'rejected'
+                                  ? CiervoButtonVariant.secondary
+                                  : CiervoButtonVariant.primary,
+                              onPressed: state.acting
+                                  ? null
+                                  : () => context.read<StaffOrdersBloc>().add(
+                                      StaffOrderUpdateStatus(action.status),
+                                    ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+        );
+      },
     );
   }
 
@@ -161,24 +171,6 @@ class _StaffOrderDetailPageState extends State<StaffOrderDetailPage> {
     ],
     _ => const [],
   };
-
-  Future<void> _updateStatus(String status) async {
-    setState(() => _acting = true);
-    final result = await getIt<StaffOrdersRepository>().updateStatus(
-      businessId: widget.businessId,
-      orderId: widget.orderId,
-      status: status,
-      notes: 'Actualizado desde app movil staff',
-    );
-    if (!mounted) return;
-    setState(() => _acting = false);
-    result.when(
-      success: (order) => setState(() => _order = order),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
-  }
 }
 
 class _StatusAction {

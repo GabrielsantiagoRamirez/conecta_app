@@ -16,6 +16,11 @@ class ChatConversation {
     this.participantCount,
     this.lastMessage,
     this.updatedAt,
+    this.folder = 'active',
+    this.readOnly = false,
+    this.canSendOverride,
+    this.canReport = false,
+    this.inAppChatOnly = false,
   });
 
   final String id;
@@ -40,8 +45,19 @@ class ChatConversation {
   final int? participantCount;
   final String? lastMessage;
   final DateTime? updatedAt;
+  final String folder;
+  final bool readOnly;
+  final bool? canSendOverride;
+  final bool canReport;
+  final bool inAppChatOnly;
 
-  bool get canSend => status.toLowerCase() == 'open';
+  bool get canSend {
+    if (readOnly) return false;
+    if (canSendOverride != null) return canSendOverride!;
+    return status.toLowerCase() == 'open';
+  }
+
+  bool get isHistory => folder.toLowerCase() == 'history' || readOnly;
   bool get isDirect => type.toLowerCase().contains('direct');
   bool get isBusiness =>
       type.toLowerCase().contains('business') || businessId != null;

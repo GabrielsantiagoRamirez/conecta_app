@@ -19,11 +19,13 @@ class TransferDirectoryActions extends StatelessWidget {
   const TransferDirectoryActions({
     required this.onSelected,
     this.selected,
+    this.actions,
     super.key,
   });
 
   final ValueChanged<TransferDirectoryAction> onSelected;
   final TransferDirectoryAction? selected;
+  final List<TransferDirectoryAction>? actions;
 
   static const _items =
       <
@@ -99,6 +101,7 @@ class TransferDirectoryActions extends StatelessWidget {
           runSpacing: AppSpacing.md,
           children: [
             for (final item in _items)
+              if (actions == null || actions!.contains(item.action))
               SizedBox(
                 width: tileW,
                 child: _DirectoryActionTile(

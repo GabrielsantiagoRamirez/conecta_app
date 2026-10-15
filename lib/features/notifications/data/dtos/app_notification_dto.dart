@@ -23,9 +23,19 @@ class AppNotificationDto {
     this.ticketId,
     this.qrId,
     this.deepLink,
+    this.resourceId,
+    this.resourceType,
     this.metadataJson,
     this.priority,
     this.icon,
+    this.inboxGroup = '',
+    this.actionLabel = '',
+    this.sound = '',
+    this.exclusiveSound = false,
+    this.androidChannelId = '',
+    this.module = '',
+    this.app = '',
+    this.readAt,
   });
 
   factory AppNotificationDto.fromJson(Map<String, dynamic> json) {
@@ -52,9 +62,19 @@ class AppNotificationDto {
       ticketId: _i(json['ticketId']),
       qrId: _i(json['qrId']),
       deepLink: _s(json, const ['deepLink']),
+      resourceId: _s(json, const ['resourceId', 'resourceIdCompat']),
+      resourceType: _s(json, const ['resourceType', 'resourceTypeCompat']),
       metadataJson: _s(json, const ['metadataJson']),
       priority: _s(json, const ['priority']),
       icon: _s(json, const ['icon']),
+      inboxGroup: _s(json, const ['inboxGroup']),
+      actionLabel: _s(json, const ['actionLabel']),
+      sound: _s(json, const ['sound']),
+      exclusiveSound: _b(json, const ['exclusiveSound']),
+      androidChannelId: _s(json, const ['androidChannelId']),
+      module: _s(json, const ['module']),
+      app: _s(json, const ['app']),
+      readAt: DateTime.tryParse(_s(json, const ['readAt'])),
     );
   }
 
@@ -79,9 +99,19 @@ class AppNotificationDto {
   final int? ticketId;
   final int? qrId;
   final String? deepLink;
+  final String? resourceId;
+  final String? resourceType;
   final String? metadataJson;
   final String? priority;
   final String? icon;
+  final String inboxGroup;
+  final String actionLabel;
+  final String sound;
+  final bool exclusiveSound;
+  final String androidChannelId;
+  final String module;
+  final String app;
+  final DateTime? readAt;
 
   AppNotification toDomain() => AppNotification(
     id: id,
@@ -105,9 +135,19 @@ class AppNotificationDto {
     ticketId: ticketId,
     qrId: qrId,
     deepLink: deepLink,
+    resourceId: resourceId,
+    resourceType: resourceType,
     metadataJson: metadataJson,
     priority: priority,
     icon: icon,
+    inboxGroup: inboxGroup.isEmpty ? null : inboxGroup,
+    actionLabel: actionLabel.isEmpty ? null : actionLabel,
+    sound: sound.isEmpty ? null : sound,
+    exclusiveSound: exclusiveSound,
+    androidChannelId: androidChannelId.isEmpty ? null : androidChannelId,
+    module: module.isEmpty ? null : module,
+    app: app.isEmpty ? null : app,
+    readAt: readAt,
   );
 
   static List<AppNotificationDto> listFrom(dynamic value) {

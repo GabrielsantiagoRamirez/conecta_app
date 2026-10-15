@@ -18,7 +18,6 @@ abstract interface class AppPermissionService {
 
   Future<bool> openSettings();
 
-  @Deprecated('Los permisos deben solicitarse dentro del flujo que los usa.')
   Future<void> requestRequiredEntryPermissions();
 
   Future<bool> requestLocationIfNeeded();
@@ -33,9 +32,11 @@ abstract interface class AppPermissionService {
 }
 
 class DeviceAppPermissionService implements AppPermissionService {
-  const DeviceAppPermissionService(this._locationService);
+  DeviceAppPermissionService(this._locationService);
 
   final LocationService _locationService;
+  Future<void>? _entryRequestInFlight;
+  DateTime? _lastEntryRequestAt;
 
   @override
   Future<bool> hasRequiredPermissions() async {
@@ -102,8 +103,32 @@ class DeviceAppPermissionService implements AppPermissionService {
 
   @override
   Future<void> requestRequiredEntryPermissions() async {
-    // Se conserva temporalmente por compatibilidad. No debe abrir prompts
-    // globales; cada flujo solicita únicamente el permiso que necesita.
+    final inFlight = _entryRequestInFlight;
+    if (inFlight != null) {
+      await inFlight;
+      return;
+    }
+    final last = _lastEntryRequestAt;
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 2)) {
+      return;
+    }
+    final request = _requestEntryPermissionsSequentially();
+    _entryRequestInFlight = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_entryRequestInFlight, request)) {
+        _entryRequestInFlight = null;
+        _lastEntryRequestAt = DateTime.now();
+      }
+    }
+  }
+
+  Future<void> _requestEntryPermissionsSequentially() async {
+    // Ubicación primero: el diálogo de notificaciones no debe taparla.
+    await requestLocationIfNeeded();
+    await requestNotificationsIfNeeded();
   }
 
   Future<bool> _ensureLocationServicesEnabled() async {

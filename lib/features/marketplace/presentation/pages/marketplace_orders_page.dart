@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -10,83 +10,75 @@ import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../domain/entities/marketplace_models.dart';
 import '../../domain/repositories/marketplace_repository.dart';
+import '../bloc/marketplace_orders_bloc.dart';
 
-class MarketplaceOrdersPage extends StatefulWidget {
+class MarketplaceOrdersPage extends StatelessWidget {
   const MarketplaceOrdersPage({super.key});
 
   @override
-  State<MarketplaceOrdersPage> createState() => _MarketplaceOrdersPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          MarketplaceOrdersBloc(getIt<MarketplaceRepository>())
+            ..add(const MarketplaceOrdersLoad()),
+      child: const _MarketplaceOrdersView(),
+    );
+  }
 }
 
-class _MarketplaceOrdersPageState extends State<MarketplaceOrdersPage> {
-  final _repo = getIt<MarketplaceRepository>();
-  List<MarketplaceOrder> _orders = const [];
-  String? _error;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repo.orders();
-    result.when(
-      success: (orders) => _orders = orders,
-      failure: (error) => _error = UserErrorMessage.from(error),
-    );
-    if (mounted) setState(() => _loading = false);
-  }
-
-  Future<void> _cancel(MarketplaceOrder order) async {
-    final result = await _repo.cancelOrder(order.id);
-    if (!mounted) return;
-    result.when(
-      success: (_) => _load(),
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
-  }
+class _MarketplaceOrdersView extends StatelessWidget {
+  const _MarketplaceOrdersView();
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mis pedidos')),
-      body: _loading
-          ? const Center(child: CiervoLoadingState(itemCount: 4))
-          : _error != null
-          ? CiervoErrorState(
-              title: 'No pudimos cargar pedidos',
-              description: _error!,
-              onRetry: _load,
-            )
-          : _orders.isEmpty
-          ? CiervoEmptyState(
-              title: 'Sin pedidos',
-              description: 'Cuando compres en el marketplace aparecerán aquí.',
-              icon: Icons.receipt_long_outlined,
-              actionLabel: 'Ir al marketplace',
-              onAction: () => context.go('/'),
-            )
-          : RefreshIndicator(
-              onRefresh: _load,
+    return BlocListener<MarketplaceOrdersBloc, MarketplaceOrdersState>(
+      listenWhen: (previous, next) => previous.noticeSeq != next.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Mis pedidos')),
+        body: BlocBuilder<MarketplaceOrdersBloc, MarketplaceOrdersState>(
+          builder: (context, state) {
+            if (state.status == MarketplaceOrdersStatus.loading ||
+                state.status == MarketplaceOrdersStatus.initial) {
+              return const Center(child: CiervoLoadingState(itemCount: 4));
+            }
+            if (state.status == MarketplaceOrdersStatus.failure) {
+              return CiervoErrorState(
+                title: 'No pudimos cargar pedidos',
+                description: state.errorMessage ?? 'Intenta de nuevo.',
+                onRetry: () => context.read<MarketplaceOrdersBloc>().add(
+                  const MarketplaceOrdersLoad(),
+                ),
+              );
+            }
+            if (state.orders.isEmpty) {
+              return CiervoEmptyState(
+                title: 'Sin pedidos',
+                description:
+                    'Cuando compres en el marketplace aparecerán aquí.',
+                icon: Icons.receipt_long_outlined,
+                actionLabel: 'Ir al marketplace',
+                onAction: () => context.go('/'),
+              );
+            }
+            return RefreshIndicator(
+              onRefresh: () async => context.read<MarketplaceOrdersBloc>().add(
+                const MarketplaceOrdersLoad(),
+              ),
               child: ListView.separated(
                 padding: const EdgeInsets.all(AppSpacing.lg),
-                itemCount: _orders.length,
+                itemCount: state.orders.length,
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (context, index) {
-                  final order = _orders[index];
+                  final order = state.orders[index];
                   return Card(
                     color: AppColors.surfaceHigh,
                     child: ListTile(
@@ -102,7 +94,9 @@ class _MarketplaceOrdersPageState extends State<MarketplaceOrdersPage> {
                           order.status == 'pending' ||
                               order.status == 'pending_payment'
                           ? TextButton(
-                              onPressed: () => _cancel(order),
+                              onPressed: () => context
+                                  .read<MarketplaceOrdersBloc>()
+                                  .add(MarketplaceOrdersCancel(order.id)),
                               child: const Text('Cancelar'),
                             )
                           : Text('#${order.id}'),
@@ -110,7 +104,10 @@ class _MarketplaceOrdersPageState extends State<MarketplaceOrdersPage> {
                   );
                 },
               ),
-            ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

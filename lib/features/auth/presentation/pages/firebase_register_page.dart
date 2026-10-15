@@ -12,8 +12,10 @@ import '../../../../core/utils/app_routes.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
+import '../../../onboarding/entry_permissions_prompt.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../cubit/firebase_auth_cubit.dart';
+import '../bloc/firebase_auth_bloc.dart';
+import '../bloc/firebase_auth_event.dart';
 import '../cubit/firebase_auth_state.dart';
 
 class FirebaseRegisterPage extends StatelessWidget {
@@ -22,11 +24,19 @@ class FirebaseRegisterPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => FirebaseAuthCubit(
-        getIt<AuthRepository>(),
-        getIt<FirebaseAuthService>(),
-        getIt<LocationService>(),
-      )..captureLocation(),
+      create: (_) {
+        final bloc = FirebaseAuthBloc(
+          getIt<AuthRepository>(),
+          getIt<FirebaseAuthService>(),
+          getIt<LocationService>(),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          await EntryPermissionsPrompt.showIfNeeded(context);
+          if (!context.mounted) return;
+          bloc.add(const FirebaseAuthCaptureLocationRequested());
+        });
+        return bloc;
+      },
       child: const _FirebaseRegisterView(),
     );
   }
@@ -65,7 +75,7 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<FirebaseAuthCubit, FirebaseAuthState>(
+    return BlocConsumer<FirebaseAuthBloc, FirebaseAuthState>(
       listener: (context, state) async {
         if (state.errorMessage != null) {
           ScaffoldMessenger.of(
@@ -77,9 +87,9 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
         }
         if (state.status == FirebaseAuthStatus.phoneVerified) {
           if (state.shouldFirebaseLogin) {
-            final ok = await context
-                .read<FirebaseAuthCubit>()
-                .firebaseLoginExisting();
+            final event = FirebaseAuthLoginExistingRequested();
+            context.read<FirebaseAuthBloc>().add(event);
+            final ok = await event.result;
             if (ok && context.mounted) context.go(AppRoutes.root);
           } else {
             setState(() => _step = 2);
@@ -178,9 +188,11 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
                 : CiervoButtonState.normal,
             onPressed: state.isLoading
                 ? null
-                : () => context.read<FirebaseAuthCubit>().sendPhoneCode(
-                    countryCode: _countryCode,
-                    nationalNumber: _phoneController.text,
+                : () => context.read<FirebaseAuthBloc>().add(
+                    FirebaseAuthSendPhoneCodeRequested(
+                      countryCode: _countryCode,
+                      nationalNumber: _phoneController.text,
+                    ),
                   ),
           ),
         ],
@@ -212,17 +224,19 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
                 : CiervoButtonState.normal,
             onPressed: state.isLoading
                 ? null
-                : () => context.read<FirebaseAuthCubit>().confirmPhoneCode(
-                    _smsController.text,
+                : () => context.read<FirebaseAuthBloc>().add(
+                    FirebaseAuthConfirmPhoneCodeRequested(_smsController.text),
                   ),
           ),
           TextButton(
             onPressed: state.isLoading
                 ? null
-                : () => context.read<FirebaseAuthCubit>().sendPhoneCode(
-                    countryCode: _countryCode,
-                    nationalNumber: _phoneController.text,
-                    resend: true,
+                : () => context.read<FirebaseAuthBloc>().add(
+                    FirebaseAuthSendPhoneCodeRequested(
+                      countryCode: _countryCode,
+                      nationalNumber: _phoneController.text,
+                      resend: true,
+                    ),
                   ),
             child: const Text('Reenviar código'),
           ),
@@ -290,7 +304,7 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
                 : CiervoButtonState.normal,
             onPressed: state.isLoading
                 ? null
-                : () async {
+                : () {
                     if (_firstName.text.trim().isEmpty ||
                         _lastName.text.trim().isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -307,16 +321,16 @@ class _FirebaseRegisterViewState extends State<_FirebaseRegisterView> {
                       );
                       return;
                     }
-                    await context
-                        .read<FirebaseAuthCubit>()
-                        .firebaseRegisterProfile(
-                          firstName: _firstName.text,
-                          lastName: _lastName.text,
-                          email: _email.text,
-                          identityDocument: _document.text,
-                          documentType: _documentType,
-                          city: _city.text,
-                        );
+                    context.read<FirebaseAuthBloc>().add(
+                      FirebaseAuthRegisterProfileRequested(
+                        firstName: _firstName.text,
+                        lastName: _lastName.text,
+                        email: _email.text,
+                        identityDocument: _document.text,
+                        documentType: _documentType,
+                        city: _city.text,
+                      ),
+                    );
                   },
           ),
         ],

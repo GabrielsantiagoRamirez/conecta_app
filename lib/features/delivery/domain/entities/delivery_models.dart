@@ -94,6 +94,10 @@ class DeliveryOrder {
     this.courierLongitude,
     this.fulfillmentType,
     this.pickupCode,
+    this.recipientUserId,
+    this.recipientDisplayName,
+    this.recipientCiervoUserCode,
+    this.isGift = false,
   });
   final String id;
   final String status;
@@ -107,6 +111,10 @@ class DeliveryOrder {
   final String? deliveryPin;
   final String? pickupPin;
   final String? pickupCode;
+  final String? recipientUserId;
+  final String? recipientDisplayName;
+  final String? recipientCiervoUserCode;
+  final bool isGift;
   final OrderFulfillmentType? fulfillmentType;
   final DeliveryPricing? pricing;
   final int unreadCount;

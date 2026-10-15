@@ -50,6 +50,36 @@ void main() {
     expect(conversation.lastMessage, '📍 Ubicación');
   });
 
+  test('conversationFromJson preview de voz', () {
+    expect(
+      conversationFromJson({
+        'id': 7,
+        'title': 'Ana',
+        'lastMessage': {'messageType': 'Voice', 'body': null},
+      }).lastMessage,
+      '🎤 Nota de voz',
+    );
+  });
+
+  test('conversationFromJson preview de video y share', () {
+    expect(
+      conversationFromJson({
+        'id': 8,
+        'title': 'Ana',
+        'lastMessage': {'messageType': 'Video', 'body': null},
+      }).lastMessage,
+      '🎬 Video',
+    );
+    expect(
+      conversationFromJson({
+        'id': 9,
+        'title': 'Ana',
+        'lastMessage': {'messageType': 'MovieShare', 'body': null},
+      }).lastMessage,
+      '🔗 Compartido',
+    );
+  });
+
   test('Direct usa avatarUrl / peerPhotoUrl en el círculo', () {
     final conversation = conversationFromJson({
       'id': 12,

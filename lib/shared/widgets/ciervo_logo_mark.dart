@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../features/wallet/presentation/widgets/ciervo_digital_card.dart';
 
-/// Marca dorada CIERVO reutilizable (QR, servicios, acciones).
+/// Marca dorada CIERVO. El PNG trae fondo negro: se recorta en círculo
+/// oscuro con aro oro para que se lea en modo claro y oscuro.
 class CiervoLogoMark extends StatelessWidget {
   const CiervoLogoMark({
     this.size = 40,
@@ -14,12 +15,12 @@ class CiervoLogoMark extends StatelessWidget {
   final double size;
   final double? fallbackIconSize;
 
-  /// Fondo claro para que el ciervo dorado se lea sobre oro o negro.
+  /// Conservado por compatibilidad. El badge oscuro se usa siempre.
   final bool contrastBackground;
 
-  /// Solo la cabeza del ciervo (legible en tamaños pequeños).
   static const assetPath = 'assets/branding/ciervo_head_gold.png';
   static const fullLogoPath = 'assets/notifications/ciervo_logo_gold.png';
+  static const _disc = Color(0xFF0B0B0B);
 
   @override
   Widget build(BuildContext context) {
@@ -27,26 +28,34 @@ class CiervoLogoMark extends StatelessWidget {
       assetPath,
       width: size,
       height: size,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
       errorBuilder: (_, _, _) => Image.asset(
         fullLogoPath,
         width: size,
         height: size,
-        fit: BoxFit.contain,
+        fit: BoxFit.cover,
         errorBuilder: (_, _, _) => Icon(
           Icons.pets,
           color: CiervoBrandColors.gold,
-          size: fallbackIconSize ?? size * 0.85,
+          size: fallbackIconSize ?? size * 0.7,
         ),
       ),
     );
-    if (!contrastBackground) return mark;
-    return DecoratedBox(
-      decoration: const BoxDecoration(
-        color: Color(0xFFF5EEDC),
-        shape: BoxShape.circle,
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: _disc,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: CiervoBrandColors.gold.withValues(alpha: 0.85),
+            width: size >= 40 ? 1.4 : 1,
+          ),
+        ),
+        child: ClipOval(child: mark),
       ),
-      child: Padding(padding: EdgeInsets.all(size * 0.12), child: mark),
     );
   }
 }

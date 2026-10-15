@@ -1,10 +1,10 @@
 // ignore_for_file: unnecessary_underscores
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/sync/home_feed_refresh.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -15,28 +15,42 @@ import '../../../favorites/presentation/widgets/favorite_ciervo_button.dart';
 import '../../../home/domain/entities/home_place.dart';
 import '../../../media/presentation/authenticated_media_image.dart';
 import '../../../place_detail/presentation/pages/place_detail_page.dart';
-import '../../data/repositories/activity_feed_repository.dart';
 import '../../domain/entities/activity_feed_item.dart';
 import '../../../safety/data/models/safety_models.dart';
-import '../../../safety/data/services/safety_filter_cache.dart';
 import '../../../safety/presentation/widgets/safety_sheets.dart';
+import '../bloc/activity_feed_bloc.dart';
+import '../../data/repositories/activity_feed_repository.dart';
 
-class ActivityFeedSection extends StatefulWidget {
+class ActivityFeedSection extends StatelessWidget {
   const ActivityFeedSection({super.key});
 
   @override
-  State<ActivityFeedSection> createState() => _ActivityFeedSectionState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => ActivityFeedBloc(getIt<ActivityFeedRepository>())
+        ..add(const ActivityFeedStarted()),
+      child: const _ActivityFeedView(),
+    );
+  }
 }
 
-class _ActivityFeedSectionState extends State<ActivityFeedSection> {
-  late Future<List<ActivityFeedItem>> _items;
-  late VoidCallback _onExternalRefresh;
+class _ActivityFeedView extends StatefulWidget {
+  const _ActivityFeedView();
+
+  @override
+  State<_ActivityFeedView> createState() => _ActivityFeedViewState();
+}
+
+class _ActivityFeedViewState extends State<_ActivityFeedView> {
+  late final VoidCallback _onExternalRefresh;
 
   @override
   void initState() {
     super.initState();
-    _items = _load();
-    _onExternalRefresh = () => setState(() => _items = _load());
+    _onExternalRefresh = () {
+      if (!mounted) return;
+      context.read<ActivityFeedBloc>().add(const ActivityFeedStarted());
+    };
     HomeFeedRefresh.instance.addListener(_onExternalRefresh);
   }
 
@@ -46,57 +60,20 @@ class _ActivityFeedSectionState extends State<ActivityFeedSection> {
     super.dispose();
   }
 
-  Future<List<ActivityFeedItem>> _load() async {
-    final result = await getIt<ActivityFeedRepository>().feed();
-    return result.when(
-      success: (value) {
-        final cache = getIt<SafetyFilterCache>();
-        return value.where((item) => !_isBlocked(cache, item)).toList();
-      },
-      failure: (error) => throw error,
-    );
-  }
-
-  bool _isBlocked(SafetyFilterCache cache, ActivityFeedItem item) {
-    if (item.businessId != null &&
-        cache.isContentBlocked(
-          ReportTargetType.business,
-          '${item.businessId}',
-        )) {
-      return true;
-    }
-    if (item.eventId != null &&
-        cache.isContentBlocked(ReportTargetType.event, '${item.eventId}')) {
-      return true;
-    }
-    if (item.productId != null &&
-        cache.isContentBlocked(ReportTargetType.post, '${item.productId}')) {
-      return true;
-    }
-    if (item.promotionId != null &&
-        cache.isContentBlocked(
-          ReportTargetType.promotion,
-          '${item.promotionId}',
-        )) {
-      return true;
-    }
-    return false;
-  }
-
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<ActivityFeedItem>>(
-    future: _items,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<ActivityFeedBloc, ActivityFeedState>(
+    builder: (context, state) {
+      if (state.status == ActivityFeedStatus.loading) {
         return const SizedBox.shrink();
       }
-      if (snapshot.hasError) {
+      if (state.status == ActivityFeedStatus.failure) {
         return CiervoCard(
           padding: const EdgeInsets.all(AppSpacing.md),
-          child: Text(UserErrorMessage.from(snapshot.error!)),
+          child: Text(state.errorMessage ?? 'No pudimos cargar las novedades.'),
         );
       }
-      final items = snapshot.data ?? const [];
+      final items = state.items;
       if (items.isEmpty) {
         return const CiervoCard(
           padding: EdgeInsets.all(AppSpacing.md),

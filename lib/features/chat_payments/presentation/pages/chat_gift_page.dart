@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/session/auth_token_claims.dart';
 import '../../../../core/session/session_manager.dart';
 import '../../../../core/country/country_registration.dart';
@@ -13,13 +12,15 @@ import '../../../../shared/widgets/ciervo_id_qr_dialog.dart';
 import '../../../../shared/widgets/ciervo_id_qr_scanner_page.dart';
 import '../../../../shared/widgets/ciervo_user_id_badge.dart';
 import '../../../chat/domain/repositories/chat_repository.dart';
+import '../../data/chat_payments_remote_datasource.dart';
+import '../bloc/chat_gift_bloc.dart';
 import '../../../users/domain/entities/user_search_result.dart';
 import '../../../users/presentation/pages/user_search_page.dart';
 import '../../../wallet/domain/entities/resolved_wallet_user.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
-import '../../../wallet/presentation/cubit/wallet_cubit.dart';
+import '../../../wallet/presentation/bloc/wallet_bloc.dart';
+import '../../../wallet/presentation/bloc/wallet_event.dart';
 import '../../../wallet/presentation/cubit/wallet_state.dart';
-import '../../data/chat_payments_remote_datasource.dart';
 
 class ChatGiftPage extends StatefulWidget {
   const ChatGiftPage({
@@ -42,7 +43,6 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
   String _giftType = 'Money';
-  bool _sending = false;
   bool _blockedKid = false;
   String _currency = 'COP';
   String? _targetUserId;
@@ -89,7 +89,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
   }
 
   bool get _canSubmit {
-    if (_sending || _blockedKid) return false;
+    if (context.read<ChatGiftBloc>().state.sending || _blockedKid) return false;
     final amount =
         double.tryParse(_amountController.text.replaceAll(',', '.')) ?? 0;
     final hasRecipient =
@@ -134,7 +134,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
       _targetUserId = null;
     });
     if (mounted) {
-      context.read<WalletCubit>().resolveUser(code);
+      context.read<WalletBloc>().add(WalletResolveUser(code));
     }
   }
 
@@ -156,27 +156,36 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
       );
       return;
     }
-    final result = await getIt<ChatRepository>().sendText(
-      conversationId,
-      'Mi CIERVO ID es $code. Escanea mi QR o úsalo para enviarme un regalo.',
-    );
-    if (!mounted) return;
-    result.when(
-      success: (_) => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tu CIERVO ID fue enviado al chat.')),
-      ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
+    context.read<ChatGiftBloc>().add(
+      ChatGiftShareId(conversationId: conversationId, code: code),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>()),
-      child: BlocBuilder<WalletCubit, WalletState>(
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => WalletBloc(getIt<WalletRepository>())),
+        BlocProvider(
+          create: (_) => ChatGiftBloc(
+            getIt<ChatPaymentsRemoteDataSource>(),
+            getIt<ChatRepository>(),
+          ),
+        ),
+      ],
+      child: BlocListener<ChatGiftBloc, ChatGiftState>(
+        listenWhen: (previous, next) => previous.resultSeq != next.resultSeq,
+        listener: (context, state) {
+          final message = state.errorMessage ?? state.notice;
+          if (message == null) return;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
+          if (state.sent) Navigator.of(context).pop(true);
+        },
+        child: BlocBuilder<WalletBloc, WalletState>(
         builder: (context, walletState) {
+          final sending = context.watch<ChatGiftBloc>().state.sending;
           final resolved = walletState.resolvedUser;
           return Scaffold(
             appBar: AppBar(
@@ -196,7 +205,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
               ],
             ),
             body: AbsorbPointer(
-              absorbing: _sending,
+              absorbing: sending,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: CiervoCard(
@@ -216,7 +225,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                               ),
                             )
                             .toList(),
-                        onChanged: _sending
+                        onChanged: sending
                             ? null
                             : (value) =>
                                   setState(() => _giftType = value ?? 'Money'),
@@ -229,7 +238,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                           prefixIcon: const Icon(Icons.alternate_email),
                           suffixIcon: IconButton(
                             tooltip: 'Escanear QR',
-                            onPressed: _sending ? null : _scanRecipientQr,
+                            onPressed: sending ? null : _scanRecipientQr,
                             icon: const Icon(Icons.qr_code_scanner),
                           ),
                         ),
@@ -246,7 +255,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                               label: 'Buscar por nombre',
                               icon: Icons.person_search_outlined,
                               variant: CiervoButtonVariant.secondary,
-                              onPressed: _sending ? null : _pickRecipientByName,
+                              onPressed: sending ? null : _pickRecipientByName,
                             ),
                           ),
                           const SizedBox(width: AppSpacing.sm),
@@ -255,7 +264,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                               label: 'Escanear QR',
                               icon: Icons.qr_code_scanner,
                               variant: CiervoButtonVariant.secondary,
-                              onPressed: _sending ? null : _scanRecipientQr,
+                              onPressed: sending ? null : _scanRecipientQr,
                             ),
                           ),
                         ],
@@ -267,10 +276,12 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                           label: 'Validar CIERVO ID',
                           icon: Icons.verified_outlined,
                           variant: CiervoButtonVariant.secondary,
-                          onPressed: _sending
+                          onPressed: sending
                               ? null
-                              : () => context.read<WalletCubit>().resolveUser(
-                                  _codeController.text.trim(),
+                              : () => context.read<WalletBloc>().add(
+                                  WalletResolveUser(
+                                    _codeController.text.trim(),
+                                  ),
                                 ),
                         ),
                       ],
@@ -312,9 +323,9 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       CiervoButton(
-                        label: _sending ? 'Enviando' : 'Enviar regalo',
+                        label: sending ? 'Enviando' : 'Enviar regalo',
                         icon: Icons.card_giftcard_outlined,
-                        state: _sending
+                        state: sending
                             ? CiervoButtonState.loading
                             : CiervoButtonState.normal,
                         onPressed: _canSubmit ? () => _submit(resolved) : null,
@@ -327,6 +338,7 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
           );
         },
       ),
+    ),
     );
   }
 
@@ -351,28 +363,15 @@ class _ChatGiftPageState extends State<ChatGiftPage> {
       return;
     }
 
-    setState(() => _sending = true);
-    try {
-      await getIt<ChatPaymentsRemoteDataSource>().sendGift(
-        chatConversationId: widget.conversationId,
-        targetCiervoUserCode: targetCode,
-        targetUserId: targetUserId,
+    context.read<ChatGiftBloc>().add(
+      ChatGiftSend(
         amount: amount,
         giftType: _giftType,
+        targetCiervoUserCode: targetCode,
+        chatConversationId: widget.conversationId,
+        targetUserId: targetUserId,
         message: _descriptionController.text.trim(),
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Regalo enviado correctamente.')),
-      );
-      Navigator.of(context).pop(true);
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
+      ),
+    );
   }
 }

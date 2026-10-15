@@ -1,14 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
-import '../../domain/repositories/auth_repository.dart';
+import '../bloc/auth_bloc.dart';
+import '../bloc/auth_event.dart';
+import '../cubit/auth_state.dart';
 import 'email_verification_info_dialog.dart';
 
 /// Verificación de correo durante login/registro (sin sesión activa).
@@ -75,28 +76,32 @@ class _AuthEmailVerificationStepState extends State<AuthEmailVerificationStep> {
     }
 
     final email = widget.email.trim();
-    final result = await getIt<AuthRepository>().sendEmailVerificationCode(
-      email,
-    );
-    return result.when(
-      success: (_) {
-        _startResendCooldown();
-        return (success: true, errorMessage: null);
-      },
-      failure: (error) {
-        final message = UserErrorMessage.from(error);
-        final lower = message.toLowerCase();
-        if (lower.contains('demasiados') || lower.contains('429')) {
-          return (
-            success: false,
-            errorMessage:
-                'Has solicitado varios correos en poco tiempo. '
-                'Intenta nuevamente más tarde.',
-          );
-        }
-        return (success: false, errorMessage: message);
-      },
-    );
+    final next = await _dispatchEmail(AuthSendEmailVerification(email));
+    if (next == null) return (success: false, errorMessage: null);
+    if (next.emailSuccess) {
+      _startResendCooldown();
+      return (success: true, errorMessage: null);
+    }
+    final message = next.emailMessage ?? 'No pudimos enviar el correo.';
+    final lower = message.toLowerCase();
+    if (lower.contains('demasiados') || lower.contains('429')) {
+      return (
+        success: false,
+        errorMessage:
+            'Has solicitado varios correos en poco tiempo. '
+            'Intenta nuevamente más tarde.',
+      );
+    }
+    return (success: false, errorMessage: message);
+  }
+
+  Future<AuthState?> _dispatchEmail(AuthEvent event) async {
+    final bloc = context.read<AuthBloc>();
+    final before = bloc.state.emailSeq;
+    bloc.add(event);
+    final next = await bloc.stream.firstWhere((state) => state.emailSeq != before);
+    if (!mounted) return null;
+    return next;
   }
 
   Future<void> _showVerificationInfoModalIfNeeded() async {
@@ -123,27 +128,17 @@ class _AuthEmailVerificationStepState extends State<AuthEmailVerificationStep> {
       _sending = true;
       _message = null;
     });
-    final result = await getIt<AuthRepository>().sendEmailVerificationCode(
-      email,
-    );
-    if (!mounted) return;
+    final next = await _dispatchEmail(AuthSendEmailVerification(email));
+    if (!mounted || next == null) return;
     var sent = false;
     setState(() {
       _sending = false;
-      result.when(
-        success: (_) {
-          sent = true;
-          _codeSent = true;
-          _isSuccess = true;
-          _message = 'Te enviamos un código a $email.';
-          _startResendCooldown();
-        },
-        failure: (error) {
-          _isSuccess = false;
-          _message = UserErrorMessage.from(error);
-        },
-      );
+      sent = next.emailSuccess;
+      _codeSent = next.emailCodeSent || _codeSent;
+      _isSuccess = next.emailSuccess;
+      _message = next.emailMessage;
     });
+    if (next.emailSuccess) _startResendCooldown();
     if (sent) {
       await _showVerificationInfoModalIfNeeded();
     }
@@ -162,25 +157,16 @@ class _AuthEmailVerificationStepState extends State<AuthEmailVerificationStep> {
       _verifying = true;
       _message = null;
     });
-    final result = await getIt<AuthRepository>().verifyEmailCode(
-      email: widget.email.trim(),
-      code: code,
+    final next = await _dispatchEmail(
+      AuthVerifyEmailCode(email: widget.email.trim(), code: code),
     );
-    if (!mounted) return;
+    if (!mounted || next == null) return;
     var verified = false;
     setState(() {
       _verifying = false;
-      result.when(
-        success: (_) {
-          verified = true;
-          _isSuccess = true;
-          _message = 'Correo verificado. Ya puedes iniciar sesión.';
-        },
-        failure: (error) {
-          _isSuccess = false;
-          _message = UserErrorMessage.from(error);
-        },
-      );
+      verified = next.emailVerified;
+      _isSuccess = next.emailSuccess;
+      _message = next.emailMessage;
     });
     if (verified) widget.onVerified();
   }

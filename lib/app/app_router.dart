@@ -6,20 +6,15 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../core/di/service_locator.dart';
-import '../core/device/device_installation_service.dart';
 import '../core/session/auth_token_claims.dart';
 import '../core/session/session_manager.dart';
 import '../core/session/session_state.dart';
-import '../core/storage/secure_storage.dart';
 import '../core/utils/idempotency_key.dart';
-import '../core/experience/experience_mode_cubit.dart';
+import '../core/experience/experience_mode_bloc.dart';
 import '../features/kid_auth/presentation/pages/kid_login_page.dart';
+import '../features/kid_family_chat/presentation/bloc/kid_family_bloc.dart';
 import '../features/kid_me/data/kid_me_repository.dart';
-import '../features/kids_v2/data/repositories/kids_v2_repositories.dart'
-    as kids_v2;
-import '../features/kids_v2/data/realtime/kids_realtime_controller.dart';
 import '../features/kids_v2/presentation/pages/kids_qr_page.dart';
-import '../features/master_kids/data/repositories/master_kids_repository.dart';
 import '../features/master_kids/domain/models/master_kids_models.dart';
 import '../features/master_kids/presentation/pages/master_kid_devices_page.dart';
 import '../features/master_kids/presentation/pages/master_kids_security_page.dart';
@@ -27,19 +22,18 @@ import '../features/master_kids/presentation/pages/master_payment_requests_page.
 import '../features/master_kids/presentation/pages/business_kids_payment_page.dart';
 import '../features/master_kids/presentation/pages/master_kid_rules_page.dart';
 import '../features/master_kids/presentation/pages/create_master_kid_page.dart';
-import '../features/business_nfc/data/business_nfc_repository.dart';
 import '../features/business_nfc/presentation/business_nfc_charge_page.dart';
+import '../features/business_point/presentation/pages/business_point_charge_page.dart';
 import '../features/movie/domain/models/movie_commands.dart';
-import '../features/movie/presentation/cubit/movie_cubit.dart';
-import '../features/movie/presentation/cubit/movie_realtime_cubit.dart';
+import '../features/movie/presentation/bloc/movie_bloc.dart';
+import '../features/movie/presentation/bloc/movie_event.dart';
+import '../features/movie/presentation/bloc/movie_realtime_bloc.dart';
 import '../features/movie/presentation/pages/movie_pages.dart';
 import '../features/tickets/presentation/pages/ticket_checkout_page.dart';
 import '../features/tickets/presentation/pages/ticket_event_detail_page.dart';
 import '../features/tickets/presentation/pages/ticket_seats_page.dart';
 import '../features/tickets/presentation/pages/tickets_catalog_page.dart';
 import '../features/tickets/presentation/pages/tickets_wallet_page.dart';
-import '../features/move/presentation/onboarding/move_onboarding_page.dart';
-import '../features/move/presentation/pages/move_driver_page.dart';
 import '../features/marketplace/presentation/pages/marketplace_checkout_page.dart';
 import '../features/marketplace/presentation/pages/marketplace_orders_page.dart';
 import '../features/marketplace/presentation/pages/marketplace_page.dart';
@@ -51,6 +45,12 @@ import '../features/auth/presentation/pages/password_recovery_page.dart';
 import '../features/auth/presentation/pages/register_page.dart';
 import '../features/auth/presentation/pages/splash_page.dart';
 import '../features/experience/presentation/pages/experience_mode_page.dart';
+import '../features/ciervo_ai/presentation/pages/ciervo_ai_page.dart';
+import '../features/friends/presentation/pages/friends_page.dart';
+import '../features/commercial_trial/presentation/pages/commercial_trial_page.dart';
+import '../features/payment_engine/data/pending_payment_link_store.dart';
+import '../features/payment_engine/presentation/pages/payment_engine_home_page.dart';
+import '../features/payment_engine/presentation/pages/payment_engine_pay_link_page.dart';
 import 'account_route_gate.dart';
 import 'app_router_refresh_stream.dart';
 import 'realtime_lifecycle_scope.dart';
@@ -73,13 +73,15 @@ abstract final class AppRoutePaths {
   static const movieHistory = '/movie/history';
   static const movieConsume = '/movie/consume';
   static const kidsQr = '/kids-v2/qr';
-  static const moveDriver = '/move/driver';
-  static const moveDriverOnboarding = '/move/driver/onboarding';
+  static const paymentLink = '/payment-link';
+  static const ai = '/ai';
+  static const friends = '/friends';
+  static const commercialTrial = '/commercial-trial';
 }
 
 GoRouter createAppRouter(
   SessionManager sessionManager,
-  ExperienceModeCubit experienceModeCubit, {
+  ExperienceModeBloc experienceModeBloc, {
   GlobalKey<NavigatorState>? navigatorKey,
 }) {
   return GoRouter(
@@ -91,7 +93,7 @@ GoRouter createAppRouter(
         : AppRoutePaths.login,
     refreshListenable: AppRouterRefreshStream(
       sessionManager.stream,
-      extraListenable: experienceModeCubit.stream,
+      extraListenable: experienceModeBloc.stream,
     ),
     redirect: (context, state) async {
       final status = sessionManager.state.status;
@@ -110,11 +112,20 @@ GoRouter createAppRouter(
         return isSplash ? null : AppRoutePaths.splash;
       }
 
+      final isPublicRoute = location == AppRoutePaths.commercialTrial;
       if (status == SessionStatus.unauthenticated) {
-        return isAuthRoute ? null : AppRoutePaths.login;
+        final payToken = _payTokenFromUri(state.uri);
+        if (payToken != null) {
+          getIt<PendingPaymentLinkStore>().token = payToken;
+        }
+        return isAuthRoute || isPublicRoute ? null : AppRoutePaths.login;
       }
 
       if (isAuthRoute || isSplash) {
+        final pending = getIt<PendingPaymentLinkStore>().token;
+        if (pending != null && pending.isNotEmpty) {
+          return '/pay/$pending';
+        }
         return AppRoutePaths.root;
       }
 
@@ -174,6 +185,22 @@ GoRouter createAppRouter(
         builder: (context, state) => const ExperienceModePage(),
       ),
       GoRoute(
+        path: AppRoutePaths.paymentLink,
+        builder: (context, state) => const PaymentEngineHomePage(),
+      ),
+      GoRoute(
+        path: AppRoutePaths.ai,
+        builder: (context, state) => CiervoAiPage(
+          city: state.extra is String ? state.extra as String : null,
+        ),
+      ),
+      GoRoute(
+        path: '/pay/:token',
+        builder: (context, state) => PaymentEnginePayLinkPage(
+          token: state.pathParameters['token'] ?? '',
+        ),
+      ),
+      GoRoute(
         path: AppRoutePaths.tickets,
         builder: (context, state) => const TicketsCatalogPage(),
       ),
@@ -231,7 +258,7 @@ GoRouter createAppRouter(
       GoRoute(
         path: '/movies/:movieId/showtimes',
         builder: (context, state) => BlocProvider(
-          create: (_) => getIt<MovieCubit>(),
+          create: (_) => getIt<MovieBloc>(),
           child: MovieShowtimesPage(
             movieId: state.pathParameters['movieId']!,
             onShowtimeSelected: (showtime) async {
@@ -258,7 +285,7 @@ GoRouter createAppRouter(
           final ticketCount =
               int.tryParse(state.uri.queryParameters['tickets'] ?? '') ?? 1;
           return BlocProvider(
-            create: (_) => getIt<MovieCubit>(),
+            create: (_) => getIt<MovieBloc>(),
             child: MovieSeatsPage(
               showtimeId: showtimeId,
               ticketCount: ticketCount.clamp(1, 20),
@@ -298,7 +325,7 @@ GoRouter createAppRouter(
             );
           }
           return BlocProvider(
-            create: (_) => getIt<MovieCubit>(),
+            create: (_) => getIt<MovieBloc>(),
             child: MovieReservationPage(
               createCommand: args.command,
               selectedSeatCodes: args.seatCodes,
@@ -312,7 +339,7 @@ GoRouter createAppRouter(
       GoRoute(
         path: '/movie/qr/:reservationId',
         builder: (context, state) => BlocProvider(
-          create: (_) => getIt<MovieCubit>(),
+          create: (_) => getIt<MovieBloc>(),
           child: MovieWalletQrPage(
             reservationId: state.pathParameters['reservationId']!,
           ),
@@ -321,7 +348,7 @@ GoRouter createAppRouter(
       GoRoute(
         path: '/movie/reservations/:reservationId/payment',
         builder: (context, state) => BlocProvider(
-          create: (_) => getIt<MovieCubit>(),
+          create: (_) => getIt<MovieBloc>(),
           child: MovieRequestPaymentPage(
             reservationId: state.pathParameters['reservationId']!,
             onConfirmed: (reservationId) =>
@@ -332,14 +359,14 @@ GoRouter createAppRouter(
       GoRoute(
         path: AppRoutePaths.movieHistory,
         builder: (context, state) => BlocProvider(
-          create: (_) => getIt<MovieCubit>(),
+          create: (_) => getIt<MovieBloc>(),
           child: const MovieHistoryPageWidget(),
         ),
       ),
       GoRoute(
         path: AppRoutePaths.movieConsume,
         builder: (context, state) => BlocProvider(
-          create: (_) => getIt<MovieCubit>(),
+          create: (_) => getIt<MovieBloc>(),
           child: const MovieQrConsumePage(),
         ),
       ),
@@ -347,19 +374,6 @@ GoRouter createAppRouter(
         path: AppRoutePaths.kidsQr,
         builder: (context, state) => const _KidsQrRoute(),
       ),
-      GoRoute(
-        path: AppRoutePaths.moveDriver,
-        builder: (context, state) => const MoveDriverPage(),
-      ),
-      GoRoute(
-        path: AppRoutePaths.moveDriverOnboarding,
-        redirect: (_, _) => MoveOnboardingRouteStage.status.path,
-      ),
-      for (final stage in MoveOnboardingRouteStage.values)
-        GoRoute(
-          path: stage.path,
-          builder: (context, state) => MoveOnboardingPage(stage: stage),
-        ),
       GoRoute(
         path: '/master/kids/:kidId/devices',
         builder: (context, state) {
@@ -369,33 +383,31 @@ GoRouter createAppRouter(
               message: 'Identificador Kids inválido.',
             );
           }
-          return MasterKidDevicesPage(
-            repository: getIt<MasterKidsRepository>(),
-            kidId: kidId,
-          );
+          return MasterKidDevicesPage(kidId: kidId);
         },
       ),
       GoRoute(
         path: '/master/payment-requests',
-        builder: (context, state) => MasterPaymentRequestsPage(
-          masterRepository: getIt<MasterKidsRepository>(),
-          kidsRepository: getIt<kids_v2.KidsRepository>(),
-        ),
+        builder: (context, state) => const MasterPaymentRequestsPage(),
       ),
       GoRoute(
         path: '/master/kids/create',
-        builder: (context, state) =>
-            CreateMasterKidPage(repository: getIt<MasterKidsRepository>()),
+        builder: (context, state) => const CreateMasterKidPage(),
       ),
       GoRoute(
         path: '/business/kids-payment',
-        builder: (context, state) =>
-            BusinessKidsPaymentPage(repository: getIt<MasterKidsRepository>()),
+        builder: (context, state) => const BusinessKidsPaymentPage(),
       ),
       GoRoute(
         path: '/business/nfc',
-        builder: (context, state) =>
-            BusinessNfcChargePage(repository: getIt<BusinessNfcRepository>()),
+        builder: (context, state) => const BusinessNfcChargePage(),
+      ),
+      GoRoute(
+        path: '/business/point',
+        builder: (context, state) {
+          final raw = state.uri.queryParameters['businessId'];
+          return BusinessPointChargePage(businessId: int.tryParse(raw ?? ''));
+        },
       ),
       GoRoute(
         path: '/master/kids/:kidId/security',
@@ -407,7 +419,6 @@ GoRouter createAppRouter(
             );
           }
           return MasterKidsSecurityPage(
-            repository: getIt<MasterKidsRepository>(),
             kidId: kidId,
             onExport: _shareAuditExport,
           );
@@ -422,15 +433,27 @@ GoRouter createAppRouter(
               message: 'Identificador Kids inválido.',
             );
           }
-          return MasterKidRulesPage(
-            repository: getIt<MasterKidsRepository>(),
-            kidId: kidId,
-          );
+          return MasterKidRulesPage(kidId: kidId);
         },
       ),
       GoRoute(
         path: AppRoutePaths.root,
         builder: (context, state) => const AccountRouteGate(),
+      ),
+      GoRoute(
+        path: AppRoutePaths.friends,
+        builder: (context, state) =>
+            FriendsPage(pickForChat: state.uri.queryParameters['pick'] == '1'),
+      ),
+      GoRoute(
+        path: '/friends/requests/:id',
+        builder: (context, state) => FriendsPage(
+          highlightFriendshipId: int.tryParse(state.pathParameters['id'] ?? ''),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutePaths.commercialTrial,
+        builder: (context, state) => const CommercialTrialPage(),
       ),
       GoRoute(
         path: '/marketplace',
@@ -516,6 +539,19 @@ Future<int?> _selectTicketCount(BuildContext context) {
   );
 }
 
+Future<int?> _kidFamilyConversationId() async {
+  final bloc = KidFamilyBloc(getIt<KidMeRepository>());
+  bloc.add(const KidFamilyStarted());
+  final state = await bloc.stream.firstWhere(
+    (value) =>
+        value.status == KidFamilyStatus.ready ||
+        value.status == KidFamilyStatus.failure,
+  );
+  final id = int.tryParse(state.conversation?.id ?? '');
+  await bloc.close();
+  return id;
+}
+
 Future<void> _continueMovieFlow(
   BuildContext context, {
   required String showtimeId,
@@ -529,12 +565,7 @@ Future<void> _continueMovieFlow(
   if (!context.mounted || token == null) return;
   final isKid = AuthTokenClaims.fromJwt(token).routeKind == 'Kid';
   if (isKid && requestId == null) {
-    int? conversationId;
-    final familyChat = await getIt<KidMeRepository>().familyChat();
-    familyChat.when(
-      success: (conversation) => conversationId = int.tryParse(conversation.id),
-      failure: (_) {},
-    );
+    final conversationId = await _kidFamilyConversationId();
     if (!context.mounted) return;
     if (conversationId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -549,7 +580,7 @@ Future<void> _continueMovieFlow(
     context.push(
       '/movie-requests/new',
       extra: CreateMovieRequestCommand(
-        conversationId: conversationId!,
+        conversationId: conversationId,
         movieId: movieId,
         cinemaId: cinemaId,
         showtimeId: showtimeId,
@@ -595,12 +626,7 @@ Future<void> _startMovieShowtimeFlow(
     return;
   }
 
-  int? conversationId;
-  final familyChat = await getIt<KidMeRepository>().familyChat();
-  familyChat.when(
-    success: (conversation) => conversationId = int.tryParse(conversation.id),
-    failure: (_) {},
-  );
+  final conversationId = await _kidFamilyConversationId();
   if (!context.mounted) return;
   if (conversationId == null) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -615,7 +641,7 @@ Future<void> _startMovieShowtimeFlow(
   context.push(
     '/movie-requests/new',
     extra: CreateMovieRequestCommand(
-      conversationId: conversationId!,
+      conversationId: conversationId,
       movieId: movieId,
       cinemaId: cinemaId,
       showtimeId: showtimeId,
@@ -650,7 +676,7 @@ class _MovieCatalogRoute extends StatelessWidget {
       final token = snapshot.data;
       final claims = token == null ? null : AuthTokenClaims.fromJwt(token);
       return BlocProvider(
-        create: (_) => getIt<MovieCubit>(),
+        create: (_) => getIt<MovieBloc>(),
         child: MovieCatalogPage(
           maximumMinimumAge: claims?.routeKind == 'Kid' ? claims?.age : null,
           onHistoryRequested: () => context.push(AppRoutePaths.movieHistory),
@@ -680,8 +706,11 @@ class _MovieRequestRoute extends StatelessWidget {
           token != null && AuthTokenClaims.fromJwt(token).routeKind == 'Client';
       return MultiBlocProvider(
         providers: [
-          BlocProvider(create: (_) => getIt<MovieCubit>()),
-          BlocProvider(create: (_) => getIt<MovieRealtimeCubit>()..start()),
+          BlocProvider(create: (_) => getIt<MovieBloc>()),
+          BlocProvider(
+            create: (_) =>
+                getIt<MovieRealtimeBloc>()..add(const MovieRealtimeStart()),
+          ),
         ],
         child: _MovieRequestRealtimeView(
           requestId: requestId,
@@ -706,22 +735,23 @@ class _MovieRequestRealtimeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => RealtimeLifecycleScope(
-    onPause: context.read<MovieRealtimeCubit>().stop,
+    onPause: () =>
+        context.read<MovieRealtimeBloc>().add(const MovieRealtimeStop()),
     onResume: () {
-      final realtime = context.read<MovieRealtimeCubit>();
-      return realtime.start(cursor: realtime.state.cursor);
+      final realtime = context.read<MovieRealtimeBloc>();
+      realtime.add(MovieRealtimeStart(cursor: realtime.state.cursor));
     },
-    child: BlocListener<MovieRealtimeCubit, MovieRealtimeState>(
+    child: BlocListener<MovieRealtimeBloc, MovieRealtimeState>(
       listenWhen: (previous, current) =>
           current.events.length > previous.events.length,
       listener: (context, state) {
         final activeId =
-            requestId ?? context.read<MovieCubit>().state.request?.id;
+            requestId ?? context.read<MovieBloc>().state.request?.id;
         if (activeId == null || state.events.isEmpty) return;
         final event = state.events.last;
         if (event.aggregateId == activeId ||
             event.payloadJson?.contains(activeId) == true) {
-          context.read<MovieCubit>().loadRequest(activeId);
+          context.read<MovieBloc>().add(MovieLoadRequest(activeId));
         }
       },
       child: MovieRequestPage(
@@ -777,15 +807,21 @@ class _KidsQrRoute extends StatelessWidget {
         );
       }
       return KidsQrBootstrapPage(
-        repository: getIt<kids_v2.KidsRepository>(),
-        realtime: getIt<kids_v2.KidsRealtimeRepository>(),
-        installation: getIt<DeviceInstallationService>(),
         kidId: kidId,
-        cursorStore: SecureStorageKidsRealtimeCursorStore(
-          getIt<SecureStorage>(),
-          sessionNamespace: claims?.userId ?? 'kid-$kidId',
-        ),
+        sessionNamespace: claims?.userId ?? 'kid-$kidId',
       );
     },
   );
+}
+
+String? _payTokenFromUri(Uri uri) {
+  final segments = uri.pathSegments
+      .where((segment) => segment.isNotEmpty)
+      .toList();
+  if (segments.length >= 2 &&
+      segments[segments.length - 2].toLowerCase() == 'pay') {
+    final token = segments.last.trim();
+    if (token.isNotEmpty) return token;
+  }
+  return null;
 }

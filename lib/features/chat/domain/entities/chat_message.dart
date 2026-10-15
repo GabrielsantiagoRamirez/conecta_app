@@ -1,5 +1,23 @@
 import 'dart:convert';
 
+class ChatReaction {
+  const ChatReaction({
+    required this.emoji,
+    required this.count,
+    this.reactedByMe = false,
+  });
+
+  final String emoji;
+  final int count;
+  final bool reactedByMe;
+
+  ChatReaction copyWith({int? count, bool? reactedByMe}) => ChatReaction(
+    emoji: emoji,
+    count: count ?? this.count,
+    reactedByMe: reactedByMe ?? this.reactedByMe,
+  );
+}
+
 class ChatMessage {
   const ChatMessage({
     required this.id,
@@ -14,6 +32,10 @@ class ChatMessage {
     this.storagePath,
     this.mediaUpdatedAt,
     this.metadataJson,
+    this.replyToMessageId,
+    this.durationSeconds,
+    this.reactions = const [],
+    this.safetyWarning,
   });
 
   final String id;
@@ -28,10 +50,90 @@ class ChatMessage {
   final String? storagePath;
   final DateTime? mediaUpdatedAt;
   final String? metadataJson;
+  final String? replyToMessageId;
+  final int? durationSeconds;
+  final List<ChatReaction> reactions;
+  final String? safetyWarning;
+
+  ChatMessage copyWith({
+    String? body,
+    List<ChatReaction>? reactions,
+  }) => ChatMessage(
+    id: id,
+    body: body ?? this.body,
+    messageType: messageType,
+    isMine: isMine,
+    senderName: senderName,
+    sentAt: sentAt,
+    attachmentUrl: attachmentUrl,
+    mediaUrl: mediaUrl,
+    thumbnailUrl: thumbnailUrl,
+    storagePath: storagePath,
+    mediaUpdatedAt: mediaUpdatedAt,
+    metadataJson: metadataJson,
+    replyToMessageId: replyToMessageId,
+    durationSeconds: durationSeconds,
+    reactions: reactions ?? this.reactions,
+    safetyWarning: safetyWarning,
+  );
+
+  ChatMessage withToggledReaction(String emoji) {
+    final current = [...reactions];
+    final mineIndex = current.indexWhere((item) => item.reactedByMe);
+    if (mineIndex >= 0 && current[mineIndex].emoji == emoji) {
+      final existing = current[mineIndex];
+      if (existing.count <= 1) {
+        current.removeAt(mineIndex);
+      } else {
+        current[mineIndex] = existing.copyWith(
+          count: existing.count - 1,
+          reactedByMe: false,
+        );
+      }
+      return copyWith(reactions: current);
+    }
+    if (mineIndex >= 0) {
+      final previous = current[mineIndex];
+      if (previous.count <= 1) {
+        current.removeAt(mineIndex);
+      } else {
+        current[mineIndex] = previous.copyWith(
+          count: previous.count - 1,
+          reactedByMe: false,
+        );
+      }
+    }
+    final same = current.indexWhere((item) => item.emoji == emoji);
+    if (same >= 0) {
+      current[same] = current[same].copyWith(
+        count: current[same].count + 1,
+        reactedByMe: true,
+      );
+    } else {
+      current.add(ChatReaction(emoji: emoji, count: 1, reactedByMe: true));
+    }
+    return copyWith(reactions: current);
+  }
 
   bool get isImageMessage {
     final type = messageType.toLowerCase();
-    return type == 'image' || type == 'file';
+    return type == 'image' || type == 'sticker' || isSticker;
+  }
+
+  bool get isSticker {
+    final kind = '${_metadata?['kind'] ?? _metadata?['type'] ?? ''}'
+        .toLowerCase();
+    return kind == 'sticker' || messageType.toLowerCase() == 'sticker';
+  }
+
+  bool get isVoiceMessage {
+    final type = messageType.toLowerCase();
+    return type == 'voice' || type == 'audio';
+  }
+
+  bool get isFileMessage {
+    final type = messageType.toLowerCase();
+    return type == 'file' && !isImageMessage && !isVideoMessage && !isVoiceMessage;
   }
 
   bool get isVideoMessage {

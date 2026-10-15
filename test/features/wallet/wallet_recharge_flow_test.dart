@@ -17,7 +17,8 @@ import 'package:ciervo_clud/features/wallet/data/repositories/wallet_repository_
 import 'package:ciervo_clud/features/wallet/data/stores/wallet_recharge_session_store.dart';
 import 'package:ciervo_clud/features/wallet/domain/entities/recharge_intent.dart';
 import 'package:ciervo_clud/features/wallet/domain/repositories/wallet_repository.dart';
-import 'package:ciervo_clud/features/wallet/presentation/cubit/wallet_cubit.dart';
+import 'package:ciervo_clud/features/wallet/presentation/bloc/wallet_bloc.dart';
+import 'package:ciervo_clud/features/wallet/presentation/bloc/wallet_event.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,7 +44,7 @@ void main() {
         '/api/wallet/cards/card-7/recharge-intents',
       );
       expect(adapter.requests[0].data, {
-        'amount': 25000.0,
+        'amount': 25000,
         'currency': 'CLP',
         'idempotencyKey': '00000000-0000-4000-8000-000000000001',
         'description': 'Recarga CIERVO Wallet',
@@ -130,6 +131,31 @@ void main() {
       expect(result, isA<Failure<RechargeIntent>>());
       expect(await WalletRechargeSessionStore(storage).read(), isNull);
     });
+
+    test('sin país en perfil no recarga', () async {
+      final result = await WalletRepositoryImpl(
+        _FakeRemote(checkoutUrl: 'https://www.mercadopago.cl/pay'),
+        _FakeProfileRepository(''),
+        WalletRechargeSessionStore(_MemoryStorage()),
+      ).createRechargeIntent(cardId: 'card', amount: 1000);
+
+      expect(result, isA<Failure<RechargeIntent>>());
+    });
+
+    test('intent con país asumido no persiste', () async {
+      final storage = _MemoryStorage();
+      final result = await WalletRepositoryImpl(
+        _FakeRemote(
+          checkoutUrl: 'https://www.mercadopago.cl/pay',
+          assumedDefaultCountry: true,
+        ),
+        _FakeProfileRepository('CL'),
+        WalletRechargeSessionStore(storage),
+      ).createRechargeIntent(cardId: 'card', amount: 1000);
+
+      expect(result, isA<Failure<RechargeIntent>>());
+      expect(await WalletRechargeSessionStore(storage).read(), isNull);
+    });
   });
 
   test('store sobrevive reinicio y limpia sesión incompatible', () async {
@@ -169,14 +195,17 @@ void main() {
 
   test('cubit sincroniza por intentId sin consultar config', () async {
     final repository = _CubitRepository();
-    final cubit = WalletCubit(repository);
+    final bloc = WalletBloc(repository);
 
-    await cubit.syncRechargeIntent('intent-fresh');
+    bloc.add(const WalletSyncRechargeIntent('intent-fresh'));
+    await bloc.stream.firstWhere(
+      (state) => state.rechargeIntent?.id == 'intent-fresh',
+    );
 
     expect(repository.syncedIntentId, 'intent-fresh');
     expect(repository.configCalls, 0);
-    expect(cubit.state.rechargeIntent?.id, 'intent-fresh');
-    await cubit.close();
+    expect(bloc.state.rechargeIntent?.id, 'intent-fresh');
+    await bloc.close();
   });
 }
 
@@ -194,9 +223,10 @@ WalletRechargeSession _session({required double amount}) {
 }
 
 class _FakeRemote implements WalletRemoteDataSource {
-  _FakeRemote({required this.checkoutUrl});
+  _FakeRemote({required this.checkoutUrl, this.assumedDefaultCountry = false});
 
   final String checkoutUrl;
+  final bool assumedDefaultCountry;
   String? currency;
   String? description;
   final List<String> currencies = [];
@@ -219,6 +249,7 @@ class _FakeRemote implements WalletRemoteDataSource {
       preferenceId: 'pref-1',
       checkoutUrl: checkoutUrl,
       status: 'pending',
+      assumedDefaultCountry: assumedDefaultCountry,
     );
   }
 

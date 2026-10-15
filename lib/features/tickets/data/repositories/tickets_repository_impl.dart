@@ -112,4 +112,27 @@ class TicketsRepositoryImpl implements TicketsRepository {
   @override
   Future<Result<WalletTicket>> walletTicket(String ticketId) =>
       _guard(() => _remote.walletTicket(ticketId));
+
+  @override
+  Future<Result<void>> giftTicket({
+    required String ticketId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    String? message,
+  }) => _guard(
+    () => _remote.giftTicket(
+      ticketId: ticketId,
+      recipientUserId: recipientUserId,
+      recipientCiervoUserCode: recipientCiervoUserCode,
+      message: message,
+    ),
+  );
+
+  @override
+  Future<Result<void>> acceptTicketGift(String giftId) =>
+      _guard(() => _remote.acceptTicketGift(giftId));
+
+  @override
+  Future<Result<void>> rejectTicketGift(String giftId) =>
+      _guard(() => _remote.rejectTicketGift(giftId));
 }

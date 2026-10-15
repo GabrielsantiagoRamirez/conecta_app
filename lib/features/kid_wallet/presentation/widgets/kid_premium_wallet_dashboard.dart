@@ -21,6 +21,12 @@ class KidPremiumWalletDashboard extends StatefulWidget {
     required this.cardLast4,
     required this.photoUrl,
     required this.onRefresh,
+    this.firstName = '',
+    this.lastName = '',
+    this.username = '',
+    this.ciervoUserCode = '',
+    this.cardKind = 'KIDS',
+    this.cardStatus = 'ACTIVA',
     super.key,
   });
 
@@ -35,6 +41,12 @@ class KidPremiumWalletDashboard extends StatefulWidget {
   final String cardLast4;
   final String photoUrl;
   final Future<void> Function() onRefresh;
+  final String firstName;
+  final String lastName;
+  final String username;
+  final String ciervoUserCode;
+  final String cardKind;
+  final String cardStatus;
 
   @override
   State<KidPremiumWalletDashboard> createState() =>
@@ -93,8 +105,13 @@ class _KidPremiumWalletDashboardState extends State<KidPremiumWalletDashboard> {
               currency: widget.currency,
               monthlySpent: widget.monthlySpent,
               monthlyLimit: widget.monthlyLimit,
-              cardLast4: widget.cardLast4,
               userName: widget.userName,
+              firstName: widget.firstName,
+              lastName: widget.lastName,
+              username: widget.username,
+              ciervoUserCode: widget.ciervoUserCode,
+              cardKind: widget.cardKind,
+              cardStatus: widget.cardStatus,
               palette: palette,
               onRequestFunds: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -314,8 +331,13 @@ class _WalletOverviewCard extends StatelessWidget {
     required this.currency,
     required this.monthlySpent,
     required this.monthlyLimit,
-    required this.cardLast4,
     required this.userName,
+    required this.firstName,
+    required this.lastName,
+    required this.username,
+    required this.ciervoUserCode,
+    required this.cardKind,
+    required this.cardStatus,
     required this.palette,
     required this.onRequestFunds,
   });
@@ -325,8 +347,13 @@ class _WalletOverviewCard extends StatelessWidget {
   final String currency;
   final double monthlySpent;
   final double monthlyLimit;
-  final String cardLast4;
   final String userName;
+  final String firstName;
+  final String lastName;
+  final String username;
+  final String ciervoUserCode;
+  final String cardKind;
+  final String cardStatus;
   final CiervoWalletPalette palette;
   final VoidCallback onRequestFunds;
 
@@ -413,7 +440,7 @@ class _WalletOverviewCard extends StatelessWidget {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       icon: const Icon(Icons.send_rounded, size: 17),
-                      label: const Text('Pinduck'),
+                      label: const Text('Pindunk'),
                     ),
                   ],
                 ),
@@ -421,7 +448,12 @@ class _WalletOverviewCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.md),
               _CompactKidCard(
                 userName: userName,
-                cardLast4: cardLast4,
+                firstName: firstName,
+                lastName: lastName,
+                username: username,
+                ciervoUserCode: ciervoUserCode,
+                cardKind: cardKind,
+                cardStatus: cardStatus,
                 palette: palette,
               ),
             ],
@@ -477,19 +509,42 @@ class _WalletOverviewCard extends StatelessWidget {
 class _CompactKidCard extends StatelessWidget {
   const _CompactKidCard({
     required this.userName,
-    required this.cardLast4,
+    required this.firstName,
+    required this.lastName,
+    required this.username,
+    required this.ciervoUserCode,
+    required this.cardKind,
+    required this.cardStatus,
     required this.palette,
   });
 
   final String userName;
-  final String cardLast4;
+  final String firstName;
+  final String lastName;
+  final String username;
+  final String ciervoUserCode;
+  final String cardKind;
+  final String cardStatus;
   final CiervoWalletPalette palette;
+
+  String get _digitalHolder {
+    final first = firstName.trim().split(' ').first;
+    final last = lastName.trim().split(' ').first;
+    final name = '$first $last'.trim();
+    return name.isEmpty ? userName : name;
+  }
+
+  String get _atUser {
+    final raw = username.trim();
+    if (raw.isEmpty) return '';
+    return raw.startsWith('@') ? raw : '@$raw';
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 126,
-      height: 116,
+      width: 138,
+      height: 148,
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(14),
@@ -528,7 +583,7 @@ class _CompactKidCard extends StatelessWidget {
                     height: 30,
                   ),
                   const Text(
-                    'VIRTUAL',
+                    'KIDS',
                     style: TextStyle(
                       color: CiervoBrandColors.goldSoft,
                       fontSize: 7,
@@ -539,7 +594,7 @@ class _CompactKidCard extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                userName.toUpperCase(),
+                _digitalHolder.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -549,13 +604,40 @@ class _CompactKidCard extends StatelessWidget {
                   letterSpacing: 0.6,
                 ),
               ),
-              const SizedBox(height: 3),
+              if (_atUser.isNotEmpty)
+                Text(
+                  _atUser,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: CiervoBrandColors.goldSoft,
+                    fontSize: 8,
+                  ),
+                ),
+              if (ciervoUserCode.isNotEmpty)
+                Text(
+                  ciervoUserCode,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: CiervoBrandColors.goldSoft,
+                    fontSize: 8,
+                    letterSpacing: 0.4,
+                  ),
+                ),
               Text(
-                '•••• $cardLast4',
+                cardKind,
                 style: const TextStyle(
                   color: CiervoBrandColors.goldSoft,
-                  fontSize: 10,
-                  letterSpacing: 1.2,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                cardStatus,
+                style: const TextStyle(
+                  color: CiervoBrandColors.goldSoft,
+                  fontSize: 8,
                 ),
               ),
               const Align(

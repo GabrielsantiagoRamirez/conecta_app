@@ -8,10 +8,15 @@ abstract final class CountryRegistration {
   static const paymentCountryCodes = ['CO', 'CL', 'MX', 'PE', 'AR'];
 
   static String defaultCountryCode() {
-    final locale = ui.PlatformDispatcher.instance.locale;
-    final code = locale.countryCode?.toUpperCase();
+    return detectedCountryCode() ?? 'CO';
+  }
+
+  /// País del dispositivo si está soportado. `null` si no se puede detectar.
+  static String? detectedCountryCode() {
+    final code = ui.PlatformDispatcher.instance.locale.countryCode
+        ?.toUpperCase();
     if (code != null && paymentCountryCodes.contains(code)) return code;
-    return 'CO';
+    return null;
   }
 
   /// Inferencia offline por coordenadas cuando el reverse-geocode falla.
@@ -154,6 +159,13 @@ abstract final class CountryRegistration {
       'COP' => 'CO',
       _ => null,
     };
+  }
+
+  /// CLP y COP no tienen decimales en Checkout Pro.
+  static num mercadoPagoCheckoutAmount(double amount, String currency) {
+    final code = currency.trim().toUpperCase();
+    if (code == 'CLP' || code == 'COP') return amount.round();
+    return amount;
   }
 
   /// Tipo de documento por defecto para tokenización Mercado Pago.

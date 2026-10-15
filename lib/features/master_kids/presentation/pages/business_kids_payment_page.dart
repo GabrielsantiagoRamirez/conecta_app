@@ -1,30 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/permissions/app_permission_service.dart';
-import '../../../../core/utils/idempotency_key.dart';
+import '../../../../shared/widgets/raw_qr_scanner_page.dart';
 import '../../data/repositories/master_kids_repository.dart';
-import '../../domain/models/master_kids_models.dart';
+import '../bloc/business_kids_payment_bloc.dart';
 
-class BusinessKidsPaymentPage extends StatefulWidget {
-  const BusinessKidsPaymentPage({required this.repository, super.key});
-
-  final MasterKidsRepository repository;
+class BusinessKidsPaymentPage extends StatelessWidget {
+  const BusinessKidsPaymentPage({super.key});
 
   @override
-  State<BusinessKidsPaymentPage> createState() =>
-      _BusinessKidsPaymentPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          BusinessKidsPaymentBloc(getIt<MasterKidsRepository>())
+            ..add(BusinessKidsPaymentStarted()),
+      child: const _BusinessKidsPaymentView(),
+    );
+  }
 }
 
-class _BusinessKidsPaymentPageState extends State<BusinessKidsPaymentPage> {
+class _BusinessKidsPaymentView extends StatefulWidget {
+  const _BusinessKidsPaymentView();
+
+  @override
+  State<_BusinessKidsPaymentView> createState() =>
+      _BusinessKidsPaymentViewState();
+}
+
+class _BusinessKidsPaymentViewState extends State<_BusinessKidsPaymentView> {
   final _token = TextEditingController();
   final _pin = TextEditingController();
-  String _executeKey = IdempotencyKey.generate('kids-execute');
-  PaymentTokenValidation? _validation;
-  bool _loading = false;
-  String? _message;
+  bool _executeInFlight = false;
 
   @override
   void dispose() {
@@ -35,129 +45,135 @@ class _BusinessKidsPaymentPageState extends State<BusinessKidsPaymentPage> {
     super.dispose();
   }
 
-  Future<void> _validate() async {
+  Future<void> _scan() async {
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => const RawQrScannerPage(
+          title: 'QR de autorización Kids',
+          hint: 'Escanea el QR del tutor o del menor autorizado.',
+        ),
+      ),
+    );
+    if (!mounted || raw == null || raw.trim().isEmpty) return;
+    _token.text = _tokenFromScan(raw);
+  }
+
+  String _tokenFromScan(String raw) {
+    final value = raw.trim();
+    const prefix = 'ciervo://kids-auth/';
+    if (value.toLowerCase().startsWith(prefix)) {
+      return value.substring(prefix.length);
+    }
+    return value;
+  }
+
+  void _validate() {
     if (_token.text.trim().isEmpty || _pin.text.trim().isEmpty) return;
-    setState(() {
-      _loading = true;
-      _message = null;
-    });
-    final result = await widget.repository.validatePaymentToken(
-      PaymentTokenValidateCommand(
+    context.read<BusinessKidsPaymentBloc>().add(
+      BusinessKidsPaymentValidate(
         token: _token.text.trim(),
         pin: _pin.text.trim(),
       ),
     );
-    if (!mounted) return;
-    result.when(
-      success: (value) => setState(() {
-        _validation = value;
-        _loading = false;
-        _message = value.valid
-            ? 'Credencial válida para ${value.currency} ${value.amount?.toStringAsFixed(0)}.'
-            : value.reason ?? 'La credencial no es válida.';
-      }),
-      failure: (error) => setState(() {
-        _loading = false;
-        _message = UserErrorMessage.from(error);
-      }),
-    );
   }
 
   Future<void> _execute() async {
-    if (_validation?.valid != true) return;
-    setState(() {
-      _loading = true;
-      _message = null;
-    });
-    final granted = await getIt<AppPermissionService>()
-        .requestLocationIfNeeded();
-    if (!granted) {
-      setState(() {
-        _loading = false;
-        _message =
-            'La ubicación es obligatoria para ejecutar pagos protegidos por geocerca.';
-      });
-      return;
-    }
+    if (_executeInFlight) return;
+    final bloc = context.read<BusinessKidsPaymentBloc>();
+    if (bloc.state.validation?.valid != true) return;
+    _executeInFlight = true;
+    bloc.add(BusinessKidsPaymentBusy());
     try {
+      final granted = await getIt<AppPermissionService>()
+          .requestLocationIfNeeded();
+      if (!mounted) return;
+      if (!granted) {
+        bloc.add(
+          BusinessKidsPaymentReport(
+            'La ubicación es obligatoria para ejecutar pagos protegidos por geocerca.',
+          ),
+        );
+        return;
+      }
       final location = await getIt<LocationService>().currentLocation();
-      final result = await widget.repository.executePayment(
-        PaymentExecuteCommand(
+      if (!mounted) return;
+      bloc.add(
+        BusinessKidsPaymentExecute(
           token: _token.text.trim(),
           pin: _pin.text.trim(),
-          idempotencyKey: _executeKey,
           latitude: location.latitude,
           longitude: location.longitude,
         ),
       );
-      if (!mounted) return;
-      result.when(
-        success: (payment) => setState(() {
-          _loading = false;
-          _message =
-              'Pago ejecutado: ${payment.currency} ${payment.amount.toStringAsFixed(0)}.';
-          _validation = null;
-          _executeKey = IdempotencyKey.generate('kids-execute');
-          _token.clear();
-          _pin.clear();
-        }),
-        failure: (error) => setState(() {
-          _loading = false;
-          _message = UserErrorMessage.from(error);
-        }),
-      );
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _message = UserErrorMessage.from(error);
-      });
+      bloc.add(BusinessKidsPaymentReport(UserErrorMessage.from(error)));
+    } finally {
+      _executeInFlight = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Cobro autorizado Kids')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text(
-          'El token y PIN solo se mantienen en esta pantalla y se eliminan al cerrarla.',
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _token,
-          autocorrect: false,
-          enableSuggestions: false,
-          obscureText: true,
-          decoration: const InputDecoration(labelText: 'Token'),
-        ),
-        TextField(
-          controller: _pin,
-          autocorrect: false,
-          enableSuggestions: false,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'PIN'),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _loading ? null : _validate,
-          child: const Text('Validar credencial'),
-        ),
-        if (_validation?.valid == true)
-          FilledButton.icon(
-            icon: const Icon(Icons.point_of_sale_outlined),
-            onPressed: _loading ? null : _execute,
-            label: const Text('Ejecutar pago'),
+  Widget build(BuildContext context) {
+    return BlocConsumer<BusinessKidsPaymentBloc, BusinessKidsPaymentState>(
+      listenWhen: (previous, current) =>
+          previous.clearFieldsId != current.clearFieldsId,
+      listener: (context, state) {
+        _token.clear();
+        _pin.clear();
+      },
+      builder: (context, state) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Cobro autorizado Kids')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'Sesión de comercio. Valida token + PIN y cobra una sola vez. La autorización dura 3 minutos.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton.tonalIcon(
+                onPressed: state.loading ? null : _scan,
+                icon: const Icon(Icons.qr_code_scanner),
+                label: const Text('Escanear QR de autorización'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _token,
+                autocorrect: false,
+                enableSuggestions: false,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Token'),
+              ),
+              TextField(
+                controller: _pin,
+                autocorrect: false,
+                enableSuggestions: false,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'PIN'),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: state.loading ? null : _validate,
+                child: const Text('Validar credencial'),
+              ),
+              if (state.validation?.valid == true)
+                FilledButton.icon(
+                  icon: const Icon(Icons.point_of_sale_outlined),
+                  onPressed: state.loading ? null : _execute,
+                  label: const Text('Ejecutar pago'),
+                ),
+              if (state.loading) const LinearProgressIndicator(),
+              if (state.message != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(state.message!),
+                ),
+            ],
           ),
-        if (_loading) const LinearProgressIndicator(),
-        if (_message != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Text(_message!),
-          ),
-      ],
-    ),
-  );
+        );
+      },
+    );
+  }
 }

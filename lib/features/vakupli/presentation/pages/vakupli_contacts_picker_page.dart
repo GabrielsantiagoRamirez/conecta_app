@@ -1,36 +1,42 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../data/vakupli_repository.dart';
-import '../../domain/entities/vakupli_plan.dart';
+import '../bloc/vakupli_bloc.dart';
+import '../bloc/vakupli_state.dart';
 
 /// Selector de contactos nacionales Ciervo para invitar a Vaku.
-class VakupliContactsPickerPage extends StatefulWidget {
+class VakupliContactsPickerPage extends StatelessWidget {
   const VakupliContactsPickerPage({super.key});
 
   @override
-  State<VakupliContactsPickerPage> createState() =>
-      _VakupliContactsPickerPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          VakupliBloc(getIt<VakupliRepository>())
+            ..add(const VakupliContactsRequested()),
+      child: const _ContactsPickerView(),
+    );
+  }
 }
 
-class _VakupliContactsPickerPageState extends State<VakupliContactsPickerPage> {
-  final _search = TextEditingController();
-  final _repository = getIt<VakupliRepository>();
-  Timer? _debounce;
-  late Future<List<VakupliContact>> _future;
+class _ContactsPickerView extends StatefulWidget {
+  const _ContactsPickerView();
 
   @override
-  void initState() {
-    super.initState();
-    _future = _load();
-  }
+  State<_ContactsPickerView> createState() => _ContactsPickerViewState();
+}
+
+class _ContactsPickerViewState extends State<_ContactsPickerView> {
+  final _search = TextEditingController();
+  Timer? _debounce;
 
   @override
   void dispose() {
@@ -39,21 +45,11 @@ class _VakupliContactsPickerPageState extends State<VakupliContactsPickerPage> {
     super.dispose();
   }
 
-  Future<List<VakupliContact>> _load({String? query}) async {
-    final result = (query == null || query.trim().isEmpty)
-        ? await _repository.contacts()
-        : await _repository.searchContacts(query: query.trim());
-    return result.when(
-      success: (value) => value,
-      failure: (error) => throw error,
-    );
-  }
-
   void _onQueryChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 320), () {
       if (!mounted) return;
-      setState(() => _future = _load(query: value));
+      context.read<VakupliBloc>().add(VakupliContactsRequested(query: value));
     });
   }
 
@@ -82,21 +78,22 @@ class _VakupliContactsPickerPageState extends State<VakupliContactsPickerPage> {
             ),
           ),
           Expanded(
-            child: FutureBuilder<List<VakupliContact>>(
-              future: _future,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
+            child: BlocBuilder<VakupliBloc, VakupliState>(
+              builder: (context, state) {
+                if (state.contactsStatus == VakupliStatus.initial ||
+                    state.contactsStatus == VakupliStatus.loading) {
                   return const CiervoLoadingState(itemCount: 5);
                 }
-                if (snapshot.hasError) {
+                if (state.contactsStatus == VakupliStatus.failure) {
                   return CiervoErrorState(
                     title: 'No pudimos cargar contactos',
-                    description: UserErrorMessage.from(snapshot.error!),
-                    onRetry: () =>
-                        setState(() => _future = _load(query: _search.text)),
+                    description: state.contactsError ?? 'Intenta nuevamente.',
+                    onRetry: () => context.read<VakupliBloc>().add(
+                      VakupliContactsRequested(query: _search.text),
+                    ),
                   );
                 }
-                final items = snapshot.data ?? const <VakupliContact>[];
+                final items = state.contacts;
                 if (items.isEmpty) {
                   return const CiervoEmptyState(
                     title: 'Sin contactos en tu país',

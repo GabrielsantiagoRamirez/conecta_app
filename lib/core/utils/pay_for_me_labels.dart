@@ -7,7 +7,10 @@ abstract final class PayForMeLabels {
     if (normalized.contains('approved')) return 'Aprobado';
     if (normalized.contains('reject')) return 'Rechazado';
     if (normalized.contains('expir')) return 'Expirado';
-    if (normalized.contains('cancel')) return 'Cancelado';
+    if (normalized.contains('paid') || normalized.contains('confirm')) {
+      return 'Pagado';
+    }
+    if (normalized.contains('fail')) return 'Falló';
     return raw?.isNotEmpty == true ? raw! : 'Desconocido';
   }
 
@@ -16,7 +19,7 @@ abstract final class PayForMeLabels {
     if (normalized.contains('pending')) {
       return const Color(0xFFE6A817);
     }
-    if (normalized.contains('approved')) {
+    if (normalized.contains('paid')) {
       return const Color(0xFF2E7D52);
     }
     if (normalized.contains('reject')) {

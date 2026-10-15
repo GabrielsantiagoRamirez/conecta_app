@@ -3,106 +3,106 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/firebase/phone_country.dart';
 import '../../../../core/permissions/permission_kind.dart';
 import '../../../../core/permissions/permission_manager.dart';
-import '../../../../core/firebase/firebase_auth_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../../auth/domain/repositories/auth_repository.dart';
+import '../../../media/data/media_repository.dart';
 import '../../../profile/domain/entities/user_profile.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../profile/presentation/widgets/email_verification_sheet.dart';
-import '../../../media/data/media_repository.dart';
+import '../../../profile/presentation/widgets/link_account_phone_sheet.dart';
 import '../../data/kyc_repository.dart';
+import '../bloc/kyc_bloc.dart';
 
-class KycPage extends StatefulWidget {
+class KycPage extends StatelessWidget {
   const KycPage({super.key});
 
   @override
-  State<KycPage> createState() => _KycPageState();
-}
-
-class _KycPageState extends State<KycPage> {
-  late Future<_KycPageData> _data;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  void _reload() {
-    _data = _fetch();
-  }
-
-  Future<_KycPageData> _fetch() async {
-    final kycResult = await getIt<KycRepository>().me();
-    final profileResult = await getIt<ProfileRepository>().getMe();
-    return _KycPageData(
-      kyc: kycResult.when(success: (v) => v, failure: (e) => throw e),
-      profile: profileResult.when(success: (v) => v, failure: (_) => null),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KycBloc(
+        getIt<KycRepository>(),
+        getIt<ProfileRepository>(),
+        getIt<MediaRepository>(),
+      )..add(const KycStarted()),
+      child: const _KycView(),
     );
   }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Verificación de identidad')),
-    body: FutureBuilder<_KycPageData>(
-      future: _data,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoLoadingState();
-        }
-        if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: CiervoErrorState(
-              title: 'No pudimos cargar tu verificación',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(_reload),
-            ),
-          );
-        }
-        final payload = snapshot.data!;
-        return RefreshIndicator(
-          onRefresh: () async => setState(_reload),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              _KycStatusCard(kyc: payload.kyc),
-              const SizedBox(height: AppSpacing.lg),
-              if (payload.profile != null)
-                _ContactVerificationCard(
-                  profile: payload.profile!,
-                  onChanged: () => setState(_reload),
-                ),
-              if (payload.profile != null)
-                const SizedBox(height: AppSpacing.lg),
-              if (_canSubmitDocument(payload.kyc, payload.profile))
-                _KycSubmitForm(
-                  countryCode: payload.profile?.countryCode ?? 'CO',
-                  onSubmitted: () => setState(_reload),
-                ),
-            ],
-          ),
-        );
-      },
-    ),
-  );
 }
 
-class _KycPageData {
-  const _KycPageData({required this.kyc, required this.profile});
+class _KycView extends StatelessWidget {
+  const _KycView();
 
-  final KycSubmission? kyc;
-  final UserProfile? profile;
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<KycBloc, KycState>(
+      listenWhen: (previous, next) => previous.noticeSeq != next.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null || notice.isEmpty) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+        if (state.status == KycStatus.submitted) {
+          context.read<KycBloc>().add(const KycStarted());
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Verificación de identidad')),
+        body: BlocBuilder<KycBloc, KycState>(
+          builder: (context, state) {
+            if (state.status == KycStatus.loading ||
+                state.status == KycStatus.initial) {
+              return const CiervoLoadingState();
+            }
+            if (state.status == KycStatus.failure) {
+              return Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: CiervoErrorState(
+                  title: 'No pudimos cargar tu verificación',
+                  description: state.errorMessage ?? 'Intenta de nuevo.',
+                  onRetry: () =>
+                      context.read<KycBloc>().add(const KycStarted()),
+                ),
+              );
+            }
+            final profile = state.profile;
+            return RefreshIndicator(
+              onRefresh: () async =>
+                  context.read<KycBloc>().add(const KycStarted()),
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                children: [
+                  _KycStatusCard(kyc: state.kyc),
+                  const SizedBox(height: AppSpacing.lg),
+                  if (profile != null)
+                    _ContactVerificationCard(
+                      profile: profile,
+                      onChanged: () =>
+                          context.read<KycBloc>().add(const KycStarted()),
+                    ),
+                  if (profile != null) const SizedBox(height: AppSpacing.lg),
+                  if (_canSubmitDocument(state.kyc, profile))
+                    _KycSubmitForm(
+                      countryCode: profile?.countryCode ?? 'CO',
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
 }
 
 class _ContactVerificationCard extends StatefulWidget {
@@ -120,42 +120,49 @@ class _ContactVerificationCard extends StatefulWidget {
 }
 
 class _ContactVerificationCardState extends State<_ContactVerificationCard> {
-  bool _syncingPhone = false;
+  bool _busy = false;
 
-  Future<void> _syncPhone() async {
-    setState(() => _syncingPhone = true);
-    try {
-      final token = await getIt<FirebaseAuthService>().freshIdToken();
-      final result = await getIt<AuthRepository>().firebaseSyncVerification(
-        firebaseIdToken: token,
+  Future<void> _openPhone({required bool verifyOnly}) async {
+    setState(() => _busy = true);
+    final saved = await showLinkAccountPhoneSheet(
+      context,
+      countryCode: widget.profile.countryCode ?? 'CO',
+      currentPhone: widget.profile.phone.isEmpty ? null : widget.profile.phone,
+      verifyOnly: verifyOnly && widget.profile.phone.isNotEmpty,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (saved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            verifyOnly
+                ? 'Teléfono verificado.'
+                : 'Teléfono sincronizado con tu cuenta.',
+          ),
+        ),
       );
-      if (!mounted) return;
-      result.when(
-        success: (_) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Teléfono sincronizado con tu cuenta.'),
-            ),
-          );
-          widget.onChanged();
-        },
-        failure: (error) => ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-    } finally {
-      if (mounted) setState(() => _syncingPhone = false);
+      widget.onChanged();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final profile = widget.profile;
+    final hasPhone = profile.phone.trim().isNotEmpty;
+    final phoneLabel = hasPhone
+        ? PhoneCountry.formatForDisplay(profile.phone)
+        : 'Confirma tu celular para pagos y wallet.';
+    final subtitle = !hasPhone
+        ? 'Sin número en la cuenta'
+        : profile.phoneVerified
+        ? 'Teléfono verificado'
+        : 'Pendiente de verificación';
+    final buttonLabel = !hasPhone
+        ? 'Confirmar'
+        : profile.phoneVerified
+        ? null
+        : 'Verificar con SMS';
     return CiervoCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -177,19 +184,15 @@ class _ContactVerificationCardState extends State<_ContactVerificationCard> {
                   : Icons.phone_iphone_outlined,
               color: profile.phoneVerified ? Colors.green : null,
             ),
-            title: Text(
-              profile.phone.isEmpty ? 'Teléfono sin registrar' : profile.phone,
-            ),
-            subtitle: Text(
-              profile.phoneVerified
-                  ? 'Verificado'
-                  : 'Pendiente de verificación',
-            ),
-            trailing: profile.phoneVerified
+            title: Text(phoneLabel),
+            subtitle: Text(subtitle),
+            trailing: buttonLabel == null
                 ? null
                 : FilledButton.tonal(
-                    onPressed: _syncingPhone ? null : _syncPhone,
-                    child: Text(_syncingPhone ? 'Sincronizando…' : 'Confirmar'),
+                    onPressed: _busy
+                        ? null
+                        : () => _openPhone(verifyOnly: hasPhone),
+                    child: Text(_busy ? '…' : buttonLabel),
                   ),
           ),
           const Divider(height: 1),
@@ -348,10 +351,9 @@ class _KycStatusCard extends StatelessWidget {
 }
 
 class _KycSubmitForm extends StatefulWidget {
-  const _KycSubmitForm({required this.countryCode, required this.onSubmitted});
+  const _KycSubmitForm({required this.countryCode});
 
   final String countryCode;
-  final VoidCallback onSubmitted;
 
   @override
   State<_KycSubmitForm> createState() => _KycSubmitFormState();
@@ -362,8 +364,6 @@ class _KycSubmitFormState extends State<_KycSubmitForm> {
   final _notesController = TextEditingController();
   final _picker = ImagePicker();
   String _documentType = 'CC';
-  bool _saving = false;
-  String? _progressLabel;
   String? _frontPath;
   String? _backPath;
   String? _selfiePath;
@@ -418,26 +418,11 @@ class _KycSubmitFormState extends State<_KycSubmitForm> {
     );
   }
 
-  Future<int?> _upload(String path, String label) async {
-    final file = File(path);
-    final result = await getIt<MediaRepository>()
-        .upload(path: path, fileName: file.uri.pathSegments.last)
-        .timeout(
-          const Duration(seconds: 90),
-          onTimeout: () => throw Exception(
-            'La subida de $label tardó demasiado. Revisa tu conexión.',
-          ),
-        );
-    return result.when(
-      success: (asset) => int.tryParse(asset.id),
-      failure: (error) {
-        throw error;
-      },
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => CiervoCard(
+  Widget build(BuildContext context) {
+    final kyc = context.watch<KycBloc>().state;
+    final saving = kyc.saving;
+    return CiervoCard(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -492,18 +477,19 @@ class _KycSubmitFormState extends State<_KycSubmitForm> {
         ),
         const SizedBox(height: AppSpacing.lg),
         FilledButton.icon(
-          onPressed: _saving ? null : _submit,
+          onPressed: saving ? null : _submit,
           icon: const Icon(Icons.verified_user_outlined),
           label: Text(
-            _saving ? (_progressLabel ?? 'Enviando…') : 'Enviar documento',
+            saving ? (kyc.progressLabel ?? 'Enviando…') : 'Enviar documento',
           ),
         ),
       ],
     ),
   );
+  }
 
   Future<void> _submit() async {
-    if (_saving) return;
+    if (context.read<KycBloc>().state.saving) return;
     if (_documentController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ingresa el número de documento.')),
@@ -518,71 +504,17 @@ class _KycSubmitFormState extends State<_KycSubmitForm> {
       );
       return;
     }
-    setState(() {
-      _saving = true;
-      _progressLabel = 'Preparando imágenes…';
-    });
-    try {
-      setState(() => _progressLabel = 'Subiendo frente…');
-      final frontId = await _upload(_frontPath!, 'frente');
-      if (frontId == null) {
-        throw Exception('No pudimos subir el frente del documento.');
-      }
-      int? backId;
-      int? selfieId;
-      if (_backPath != null) {
-        setState(() => _progressLabel = 'Subiendo reverso…');
-        backId = await _upload(_backPath!, 'reverso');
-      }
-      if (_selfiePath != null) {
-        setState(() => _progressLabel = 'Subiendo selfie…');
-        selfieId = await _upload(_selfiePath!, 'selfie');
-      }
-
-      setState(() => _progressLabel = 'Registrando verificación…');
-      final result = await getIt<KycRepository>()
-          .submit(
-            documentType: _documentType,
-            documentNumber: _documentController.text.trim(),
-            country: widget.countryCode,
-            frontDocumentMediaId: frontId,
-            backDocumentMediaId: backId,
-            selfieMediaId: selfieId,
-            notes: _notesController.text.trim(),
-          )
-          .timeout(
-            const Duration(seconds: 60),
-            onTimeout: () => throw Exception(
-              'El registro tardó demasiado. Intenta nuevamente.',
-            ),
-          );
-      if (!mounted) return;
-      result.when(
-        success: (_) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Documento enviado para verificación.'),
-            ),
-          );
-          widget.onSubmitted();
-        },
-        failure: (error) => ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-    } finally {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _progressLabel = null;
-        });
-      }
-    }
+    context.read<KycBloc>().add(
+      KycSubmit(
+        documentType: _documentType,
+        documentNumber: _documentController.text.trim(),
+        country: widget.countryCode,
+        frontPath: _frontPath!,
+        backPath: _backPath,
+        selfiePath: _selfiePath,
+        notes: _notesController.text.trim(),
+      ),
+    );
   }
 }
 

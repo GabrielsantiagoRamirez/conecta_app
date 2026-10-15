@@ -247,13 +247,59 @@ Wallet NFC general (no es exclusivo Kids):
 - `POST /api/wallet/nfc/validate` — Business/Admin.
 - `POST /api/wallet/nfc/charge` — Business/Admin.
 - `GET /api/wallet/nfc/physical-cards` — Client.
-- `POST /api/wallet/cards/{cardId}/physical-nfc` — Client (varias por wallet; UID único).
+- `POST /api/wallet/cards/{cardId}/physical-nfc` — Client (varias por wallet; **UID único**; se asocia a la wallet del usuario).
 - `GET /api/wallet/physical-nfc/{physicalCardId}` — Client.
-- `PUT /api/wallet/physical-nfc/{physicalCardId}` — Client (editar label).
+- `PUT /api/wallet/physical-nfc/{physicalCardId}` — Client (editar label / purpose).
 - `POST /api/wallet/physical-nfc/{physicalCardId}/block` — Client.
 - `POST /api/wallet/physical-nfc/{physicalCardId}/unblock` — Client.
 - `POST|DELETE /api/wallet/physical-nfc/{physicalCardId}/revoke` o `DELETE .../{id}` — Client (libera UID).
 
+**UID físico + Premium (2026-08-20):**
+
+- Cualquier UID único se puede registrar (ya no exige lote previo). Si el UID está en `PRINTED_NFC_UID` y está revocado/ya asociado, se bloquea.
+- `GET /api/memberships/benefits` (planes `GOLD` / `PLATINUM`) incluye:
+  - `printedUidBenefits`: catálogo de beneficios exclusivos (desde `limitsJson.printedUidBenefits`).
+  - `printedCardUids` / `entitledPhysicalUids`: UIDs del lote impreso ya asociados al usuario.
+- Mostrar bloque exclusivo solo si plan Premium **y** al menos un UID en `entitledPhysicalUids`.
+- Admin puede cargar lote: `POST /api/admin/printed-nfc-uids/import` (`batchCode`, `cardUids[]`) para marcar tarjetas oficiales Premium.
+
+**Tipos NFC Pass / Kids / Move (2026-08-20):**
+
+Al registrar o editar NFC físico, enviar `purpose`:
+- `Pass` (default) — cliente / saldo general
+- `Kids` — requiere `childProfileId` (tutor autorizado); vincula `childWalletCardId` si existe
+- `Move` — transporte
+
+Body registro:
+```json
+{ "cardUid": "04A1...", "purpose": "Move", "label": "Tarjeta Move" }
+```
+Kids:
+```json
+{ "cardUid": "04B2...", "purpose": "Kids", "childProfileId": 77, "label": "Kids Ana" }
+```
+Respuesta incluye `purpose`, `childProfileId`, `childWalletCardId`.
+
+**Pago MOVE multi-fuente ecosistema CIERVO (2026-08-20):**
+
+- `GET /api/v1/move/payment-sources` → lista Pass / Kids / Move con saldos.
+- Al crear viaje `POST /api/v1/move/trips` aceptar:
+  - `paymentSource`: `Auto` | `Pass` | `Kids` | `Move` | `WalletCard`
+  - `walletCardId` (opcional)
+  - `physicalNfcCardId` (opcional)
+- El hold se aplica sobre wallet adulta del pagador (viaje Kids → tutor). Pass/Kids/Move son del mismo entorno CIERVO Club.
+- Respuesta viaje: `paymentSource`, `paymentWalletCardId`.
+
+**MOVE mobile unificado (2026-08-21):** ver `docs/MOBILE_MOVE_CHAT_OPS.md` (pasajero chat + conductor tarjeta/saldo/flota)
+
+- Pasajero: `draftOnly` + `/confirm`, Paga por mí, Nearby/Onboard/DestNear, share ≤2, receipt
+- Conductor: `GET /api/v1/move/driver/card`, `GET .../prework-check`, ops-balance topup/ask-recharge, loans, availability, vehicle claim/usage-log, `GET .../trips/{id}/responsibility`
+- Ratings → conductor operativo; disponibilidad ≠ habilitación; vehículo puede seguir Available
+
+**Geo autocomplete MOVE (2026-08-20):**
+
+- `GET /api/geo/autocomplete?q=&latitude=&longitude=&country=&limit=&sessionToken=`
+- `GET /api/geo/place?placeId=&sessionToken=` → lat/lng + dirección formateada.
 
 ### Auditoría
 
@@ -960,11 +1006,219 @@ IDs: `movie-{guid:N}` / `event-{int}`; ticket `TK...`. Pago primario: `CIERVO_BA
 
 ## 14. Vakupli — contactos, cupos y pago visual
 
-Contrato: [`docs/CIERVO_VAKUPLI_CONTACTS.md`](docs/CIERVO_VAKUPLI_CONTACTS.md).
+Contrato completo: [`docs/CIERVO_VAKUPLI_CONTACTS.md`](docs/CIERVO_VAKUPLI_CONTACTS.md).
 
-- Contactos nacionales: `GET /api/vakupli/contacts`, búsqueda `GET /api/vakupli/contacts/search?q=`
-- Participantes con `hasPaid` / `paymentStatus` para UI
-- Solo invitados del mismo país; cupos Free=3 invitados, +4 por tier de plan del creador (`maxGuests` / `remainingSlots` en el grupo)
-- Packs extra **bimensuales por usuario**: `POST /api/vakupli/groups/{groupId}/extra-slots` → +4/pack (Free US$2 / pago US$1), vigencia 2 meses; `GET /api/vakupli/extra-slots/me` antes de upgrade de plan
-- **Modal obligatorio al mejorar plan** si `acknowledgeBeforePlanUpgrade`: cobro bimensual, no se pierden días, no se recobra hasta vencer; botones continuar upgrade / quedarse en plan actual (ver `docs/CIERVO_VAKUPLI_CONTACTS.md`)
+### 14.1 Cupos y planes
+
+| Plan creador | Invitados (`maxGuests`) | Total con creador (`maxTotal`) |
+|--------------|-------------------------|--------------------------------|
+| Free | 3 | 4 |
+| Plus | 7 | 8 |
+| Gold | 11 | 12 |
+| Platinum | 15 | 16 |
+
+- Free + 1 pack extra (+4) → `maxGuests=7`, `maxTotal=8`.
+- UI: mostrar **`maxTotal`** como “cupos del grupo” (incluye creador). No confundir con `maxGuests`.
+- Membresía vencida (`EndsAt` pasado) **no** cuenta: se trata como Free aunque el registro siga `Active` en BD.
+
+### 14.2 Countdown (tiempo restante)
+
+Cada grupo responde:
+
+| Campo | Uso |
+|-------|-----|
+| `createdAt` | UTC creación |
+| `expiresAt` | UTC vencimiento (al crear = createdAt+24h; si venía null el API lo calcula igual) |
+| `remainingSeconds` | segundos restantes (`0` si venció) |
+
+**No** usar `code` como “tiempo restante”. Countdown local con `expiresAt` o `remainingSeconds`.
+
+### 14.3 Editar / cancelar / eliminar (si no se completa)
+
+```http
+PUT    /api/vakupli/groups/{groupId}
+POST   /api/vakupli/groups/{groupId}/cancel
+DELETE /api/vakupli/groups/{groupId}
+POST   /api/vakupli/groups/{groupId}/leave
+```
+
+- `PUT` body: `{ "name?", "description?", "isPrivate?", "joinType?" }` — creator/admin.
+- `cancel` → status Cancelled (grupo sigue visible según filtros).
+- `DELETE` → soft-delete; **solo el creador**.
+- `leave` → salir como miembro (si el creador se va, se reasigna owner si hay alguien).
+
+### 14.4 Packs extra bimensuales
+
+```http
+POST /api/vakupli/groups/{groupId}/extra-slots
+GET  /api/vakupli/extra-slots/me
+```
+
+Body compra: `{ "packs": 1, "idempotencyKey": "uuid", "walletCardId?": null }`
+
+| Plan | Precio / pack (+4) | Vigencia |
+|------|-------------------|----------|
+| Free | US$ 2 | 2 meses |
+| Plus/Gold/Platinum | US$ 1 | 2 meses |
+
+Antes de **mejorar plan de membresía**, llamar `GET /api/vakupli/extra-slots/me`. Si `acknowledgeBeforePlanUpgrade == true`, mostrar modal obligatorio: cobro bimensual, no pierde días del periodo, no se recobra el pack hasta vencer. Botones: continuar upgrade / quedarse en plan actual.
+
+### 14.5 Moneda por país
+
+Contribuciones del grupo = moneda del **país del creador** (CL→CLP, CO→COP). Error: `CURRENCY_MISMATCH`.
+
+---
+
+## 15. Membresías cliente — bimensual, renovar y cancelar
+
+### Por qué a veces salía sin fecha
+
+Las suscripciones de pago se creaban **sin `endsAt`**. Eso ya está corregido: ciclo **bimensual (2 meses)** y backfill en prod (`startsAt + 2 meses`).
+
+### Catálogo
+
+`GET /api/memberships/plans` → `billingPeriod` / `period` = **`Bimonthly`**.
+
+Free no vence. Planes de pago: vigencia 2 meses desde el cobro.
+
+### Estado actual (pantalla plan / settings)
+
+```http
+GET /api/memberships/me
+```
+
+Campos nuevos a consumir:
+
+| Campo | Tipo | Uso en UI |
+|-------|------|-----------|
+| `endsAt` | DateTime? | Fecha de vencimiento (UTC) |
+| `remainingDays` | int? | Días restantes |
+| `billingPeriod` | string | `"Bimonthly"` |
+| `billingPeriodMonths` | int | `2` |
+| `needsRenewal` | bool | Mostrar banner/modal renovar (≤7 días o legado sin fecha) |
+| `canCancel` | bool | Mostrar botón Cancelar |
+| `canRenew` | bool | Mostrar botón Renovar |
+| `renewPath` | string? | `"/api/memberships/subscribe-intents"` |
+| `cancelPath` | string? | `"/api/memberships/cancel"` |
+
+### Acciones
+
+**Renovar anticipado**  
+Si renueva **antes** de `endsAt`, el nuevo periodo es `endsAtAnterior + 2 meses` (no pierde los días que le quedaban).  
+Si renueva en mora o ya vencido → `ahora + 2 meses`.
+
+**Renovar / mejorar plan**
+
+```http
+POST /api/memberships/subscribe-intents
+```
+
+**Cancelar plan**
+
+```http
+POST /api/memberships/cancel
+```
+
+### Mora (10 días)
+
+Tras `endsAt` el usuario tiene **10 días de gracia** (`isInGrace`, `graceEndsAt`, `graceDaysRemaining`).  
+Sigue con beneficios del plan. Si no renueva, un worker cancela automáticamente (`Status=Cancelled`) y pasa a Free.
+
+Campos extra en `GET /api/memberships/me`: `isInGrace`, `graceEndsAt`, `graceDaysRemaining`, `graceDays` (10).
+
+**Beneficios + tarjeta impresa Premium**
+
+```http
+GET /api/memberships/benefits
+```
+
+En planes `GOLD` / `PLATINUM` (`planCode`), además de `features` y `limits`:
+
+| Campo | Uso Flutter |
+|-------|-------------|
+| `printedUidBenefits` | Lista `{ key, title, description? }` — catálogo exclusivo |
+| `printedCardUids` | UIDs impresos ya vinculados al usuario |
+| `entitledPhysicalUids` | Alias de `printedCardUids` (misma lista) |
+
+Mostrar bloque exclusivo solo si plan Premium **y** `entitledPhysicalUids.length > 0`.
+
+### Flujo UI sugerido
+
+1. Al abrir membresía → `GET /api/memberships/me`.
+2. Si `needsRenewal` o `isInGrace` → modal: renovar o cancelar (mostrar `endsAt` / mora).
+3. Renovar → `subscribe-intents`.
+4. Cancelar → `POST /api/memberships/cancel`.
+5. Si además tiene packs Vakupli activos → ver §14.4 modal antes de upgrade.
+
+---
+
+## 15. Contactos Ciervo: destinatario real (delivery / reservas / tickets)
+
+**Auth:** `Authorization: Bearer` + rol Client. Envelope `{ status, value, msg, errorCode? }`.
+
+### 15.1 Directorio unificado
+
+```http
+GET /api/users/contacts?take=50&q=
+```
+
+Fusiona wallet + favoritos + chat Direct + Vakupli (mismo país). Sin teléfonos en claro.  
+Campos: `userId`, `ciervoUserCode`, `username`, `displayName`, `photoUrl`, `countryCode`, `isFavorite`, `sources[]` (`wallet|vakupli|chat`).  
+Si el perfil no tiene país → `errorCode: COUNTRY_REQUIRED`.
+
+### 15.2 Delivery / retiro para otra persona
+
+`POST /api/businesses/{businessId}/delivery-orders` acepta opcionales:
+
+- `recipientUserId` | `recipientCiervoUserCode`
+- `notifyRecipient` (default true)
+- `useRecipientDefaultAddress` (si true y no hay dirección conocida → `RECIPIENT_ADDRESS_MISSING`)
+
+Paga el actor (`clientUserId`). Respuesta/GET incluyen `recipientUserId`, `recipientDisplayName`, `recipientCiervoUserCode`, `isGift`.  
+Buyer y recipient ven PIN/QR de retiro. Listados cliente incluyen pedidos recibidos (`recipientUserId == me`).
+
+Errores: `USER_NOT_FOUND`, `RECIPIENT_SELF`, `RECIPIENT_ADDRESS_MISSING`, `KIDS_NOT_ALLOWED`.
+
+Push: `DeliveryGiftReceived`.
+
+### 15.3 Invitados a reserva
+
+```http
+POST   /api/bookings/{bookingId}/guests
+GET    /api/bookings/{bookingId}/guests
+POST   /api/bookings/{bookingId}/guests/respond   { "accept": true }
+DELETE /api/bookings/{bookingId}/guests/{userId}
+```
+
+Body invite: `{ "userIds": [], "ciervoUserCodes": [] }`. Límite `peopleCount - 1` → `GUEST_LIMIT`. País distinto → `COUNTRY_MISMATCH`.  
+`GET /api/bookings/me` incluye `role: host|guest` y `guestStatus`. Detalle con `guests[]`; QR válido para guest `accepted`.
+
+Push: `BookingInvite`.
+
+### 15.4 Regalo / cesión de ticket
+
+```http
+POST /api/v1/wallet/tickets/{ticketId}/gift
+POST /api/v1/wallet/tickets/gifts/{giftId}/accept
+POST /api/v1/wallet/tickets/gifts/{giftId}/reject
+```
+
+Solo owner + status `PAID`. Tras accept: ownership al receptor y token/QR rotado.  
+Errores: `TICKET_NOT_GIFTABLE`, `GIFT_EXPIRED`, `KIDS_NOT_ALLOWED`, `FORBIDDEN`.
+
+Push: `TicketGiftReceived` / `TicketGiftAccepted`.
+
+### 15.5 Chat share (ya existía)
+
+Confirmar cableado Flutter:
+
+- `POST /api/v1/chat/commerce/share`
+- `POST /api/v1/chat/qr/share`
+- `POST /api/v1/chat/payment-requests/share`
+
+Body tipado: `targetUserId` / `conversationId` vía `ShareTypedChatMessageRequest`.
+
+### 15.6 Fuera de alcance v1
+
+Marketplace recipient, invite-link SMS, rediseño Paga por mí / Vakupli / Move share / by-phones.
 

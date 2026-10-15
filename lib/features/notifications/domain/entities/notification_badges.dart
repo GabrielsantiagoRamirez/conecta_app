@@ -6,6 +6,8 @@ class NotificationBadges {
     this.delivery = 0,
     this.reservations = 0,
     this.promos = 0,
+    this.compras = 0,
+    this.seguridad = 0,
   });
 
   final int total;
@@ -14,6 +16,8 @@ class NotificationBadges {
   final int delivery;
   final int reservations;
   final int promos;
+  final int compras;
+  final int seguridad;
 
   factory NotificationBadges.fromJson(Map<String, dynamic> json) {
     int count(dynamic value) =>
@@ -27,6 +31,8 @@ class NotificationBadges {
       promos: count(
         json['promos'] ?? json['promociones'] ?? json['promotions'],
       ),
+      compras: count(json['compras']),
+      seguridad: count(json['seguridad'] ?? json['security']),
     );
   }
 }

@@ -50,6 +50,7 @@ abstract interface class MasterKidsRemoteDataSource {
   Future<void> removeSecondaryAdmin(int kidId, int secondaryUserId);
   Future<void> blockAll(KidsSecurityActionCommand command);
   Future<void> unblockAll(KidsSecurityActionCommand command);
+  Future<KidsShieldSecurityStatus> securityStatus(int kidId);
   Future<void> resetAttempts(int kidId);
   Future<List<SecurityAttempt>> attempts(int kidId);
   Future<void> enableNfc(int kidId, String physicalCardId);
@@ -384,6 +385,15 @@ class DioMasterKidsRemoteDataSource implements MasterKidsRemoteDataSource {
       '/api/v1/security/unblock-all',
       data: command.toJson(),
     );
+  }
+
+  @override
+  Future<KidsShieldSecurityStatus> securityStatus(int kidId) async {
+    final response = await _dio.get<dynamic>(
+      '/api/v1/shield/security-status',
+      queryParameters: {'kidId': kidId},
+    );
+    return KidsShieldSecurityStatus.fromJson(_map(response.data));
   }
 
   @override

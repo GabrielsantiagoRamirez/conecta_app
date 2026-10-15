@@ -73,6 +73,12 @@ abstract final class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: AppComponentStyles.primaryButton(colorScheme),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: AppComponentStyles.filledButton(colorScheme),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: AppComponentStyles.outlinedButton(colorScheme),
+      ),
       tabBarTheme: TabBarThemeData(
         dividerColor: Colors.transparent,
         indicatorColor: AppColors.primary,
@@ -171,6 +177,12 @@ abstract final class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: AppComponentStyles.primaryButton(colorScheme),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: AppComponentStyles.filledButton(colorScheme),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: AppComponentStyles.outlinedButton(colorScheme),
       ),
       tabBarTheme: TabBarThemeData(
         dividerColor: Colors.transparent,

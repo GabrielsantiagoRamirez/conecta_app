@@ -20,6 +20,11 @@ abstract interface class AuthRepository {
     required String countryCode,
   });
 
+  Future<Result<GoogleContinueResult>> continueWithGoogle({
+    required String firebaseIdToken,
+    String? countryCode,
+  });
+
   Future<Result<AuthSession>> firebaseLogin({
     required String firebaseIdToken,
     String? phone,

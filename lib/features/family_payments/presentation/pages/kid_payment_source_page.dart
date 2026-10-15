@@ -1,17 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../domain/entities/family_payment_card.dart';
 import '../../domain/entities/kid_parental_rules.dart';
 import '../../domain/repositories/family_payments_repository.dart';
+import '../bloc/kid_payment_source_bloc.dart';
 
-class KidPaymentSourcePage extends StatefulWidget {
+class KidPaymentSourcePage extends StatelessWidget {
   const KidPaymentSourcePage({
     required this.kidId,
     required this.kidName,
@@ -22,173 +22,181 @@ class KidPaymentSourcePage extends StatefulWidget {
   final String kidName;
 
   @override
-  State<KidPaymentSourcePage> createState() => _KidPaymentSourcePageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          KidPaymentSourceBloc(getIt<FamilyPaymentsRepository>(), kidId)
+            ..add(const KidPaymentSourceLoad()),
+      child: _KidPaymentSourceView(kidName: kidName),
+    );
+  }
 }
 
-class _KidPaymentSourcePageState extends State<KidPaymentSourcePage> {
-  final _repository = getIt<FamilyPaymentsRepository>();
-  List<FamilyPaymentCard> _cards = const [];
-  KidPaymentSource? _source;
-  bool _loading = true;
-  bool _saving = false;
-  String? _error;
+class _KidPaymentSourceView extends StatefulWidget {
+  const _KidPaymentSourceView({required this.kidName});
+
+  final String kidName;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  State<_KidPaymentSourceView> createState() => _KidPaymentSourceViewState();
+}
+
+class _KidPaymentSourceViewState extends State<_KidPaymentSourceView> {
+  KidPaymentSource? _source;
+  int _seenForm = 0;
+  int _seenNotice = 0;
+
+  void _onState(KidPaymentSourceState state) {
+    if (state.formNonce != _seenForm &&
+        state.status == KidPaymentSourceStatus.ready) {
+      _seenForm = state.formNonce;
+      _source = state.source;
+    }
+    if (state.noticeNonce != _seenNotice) {
+      _seenNotice = state.noticeNonce;
+      final notice = state.notice;
+      if (notice != null && notice.isNotEmpty) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      }
+    }
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final cards = await _repository.listCards();
-    final source = await _repository.kidPaymentSource(widget.kidId);
-    if (!mounted) return;
-    String? error;
-    cards.when(
-      success: (value) => _cards = value.where((c) => c.isActive).toList(),
-      failure: (e) => error = UserErrorMessage.from(e),
+  Future<void> _load() {
+    final bloc = context.read<KidPaymentSourceBloc>();
+    final done = bloc.stream.firstWhere(
+      (state) =>
+          state.status == KidPaymentSourceStatus.ready ||
+          state.status == KidPaymentSourceStatus.failure,
     );
-    source.when(
-      success: (value) => _source = value,
-      failure: (e) => error ??= UserErrorMessage.from(e),
-    );
-    setState(() {
-      _loading = false;
-      _error = error;
-      _source ??= const KidPaymentSource();
-    });
+    bloc.add(const KidPaymentSourceLoad());
+    return done;
   }
 
-  Future<void> _save() async {
-    final current = _source;
-    if (current == null) return;
-    setState(() => _saving = true);
-    final result = await _repository.saveKidPaymentSource(
-      kidId: widget.kidId,
-      source: current,
-    );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    result.when(
-      success: (_) => ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fuente de pago actualizada.')),
-      ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
-  }
+  KidPaymentSource _current(KidPaymentSourceState state) =>
+      _source ?? state.source;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Fuente de pago')),
-      body: _loading
-          ? const Padding(
-              padding: EdgeInsets.all(AppSpacing.lg),
-              child: CiervoLoadingState(itemCount: 3),
-            )
-          : _error != null
-          ? Padding(
-              padding: pagePaddingOf(context),
-              child: CiervoErrorState(
-                title: 'No pudimos cargar la fuente de pago',
-                description: _error!,
-                onRetry: _load,
-              ),
-            )
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: pagePaddingOf(context),
-                children: [
-                  Text(
-                    'Si ${widget.kidName} no tiene saldo, CIERVO puede usar tu tarjeta registrada.',
-                    style: Theme.of(context).textTheme.bodyMedium,
+    return BlocConsumer<KidPaymentSourceBloc, KidPaymentSourceState>(
+      listener: (context, state) => _onState(state),
+      builder: (context, state) {
+        final loading =
+            state.status == KidPaymentSourceStatus.initial ||
+            state.status == KidPaymentSourceStatus.loading;
+        final source = _current(state);
+        return Scaffold(
+          appBar: AppBar(title: const Text('Fuente de pago')),
+          body: loading
+              ? const Padding(
+                  padding: EdgeInsets.all(AppSpacing.lg),
+                  child: CiervoLoadingState(itemCount: 3),
+                )
+              : state.status == KidPaymentSourceStatus.failure
+              ? Padding(
+                  padding: pagePaddingOf(context),
+                  child: CiervoErrorState(
+                    title: 'No pudimos cargar la fuente de pago',
+                    description: state.errorMessage ?? '',
+                    onRetry: _load,
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  SwitchListTile(
-                    title: const Text('Usar tarjeta principal'),
-                    subtitle: const Text(
-                      'Prioriza la tarjeta marcada como principal.',
-                    ),
-                    value: _source?.usePrimaryCard ?? true,
-                    onChanged: (value) => setState(
-                      () => _source = KidPaymentSource(
-                        cardId: value ? null : _source?.cardId,
-                        mode:
-                            _source?.mode ??
-                            KidPaymentApprovalMode.autoApproval,
-                        usePrimaryCard: value,
+                )
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(
+                    padding: pagePaddingOf(context),
+                    children: [
+                      Text(
+                        'Si ${widget.kidName} no tiene saldo, CIERVO puede usar tu tarjeta registrada.',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                    ),
-                  ),
-                  if (_source?.usePrimaryCard != true) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    ..._cards.map(
-                      (card) => RadioListTile<String>(
-                        value: card.id,
-                        groupValue: _source?.cardId,
+                      const SizedBox(height: AppSpacing.lg),
+                      SwitchListTile(
+                        title: const Text('Usar tarjeta principal'),
+                        subtitle: const Text(
+                          'Prioriza la tarjeta marcada como principal.',
+                        ),
+                        value: source.usePrimaryCard,
                         onChanged: (value) => setState(
                           () => _source = KidPaymentSource(
-                            cardId: value,
-                            mode:
-                                _source?.mode ??
-                                KidPaymentApprovalMode.autoApproval,
-                            usePrimaryCard: false,
+                            cardId: value ? null : source.cardId,
+                            mode: source.mode,
+                            usePrimaryCard: value,
                           ),
                         ),
-                        title: Text(
-                          card.alias.isNotEmpty
-                              ? card.alias
-                              : card.maskedNumber,
+                      ),
+                      if (!source.usePrimaryCard) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        ...state.cards.map(
+                          (card) => RadioListTile<String>(
+                            value: card.id,
+                            groupValue: source.cardId,
+                            onChanged: (value) => setState(
+                              () => _source = KidPaymentSource(
+                                cardId: value,
+                                mode: source.mode,
+                                usePrimaryCard: false,
+                              ),
+                            ),
+                            title: Text(
+                              card.alias.isNotEmpty
+                                  ? card.alias
+                                  : card.maskedNumber,
+                            ),
+                            subtitle: Text(
+                              '${card.brand} · ${card.maskedNumber}',
+                            ),
+                          ),
                         ),
-                        subtitle: Text('${card.brand} · ${card.maskedNumber}'),
+                      ],
+                      const Divider(height: 32),
+                      Text(
+                        'Modo',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    ),
-                  ],
-                  const Divider(height: 32),
-                  Text('Modo', style: Theme.of(context).textTheme.titleMedium),
-                  RadioListTile<KidPaymentApprovalMode>(
-                    value: KidPaymentApprovalMode.autoApproval,
-                    groupValue: _source?.mode,
-                    onChanged: (value) => setState(
-                      () => _source = KidPaymentSource(
-                        cardId: _source?.cardId,
-                        mode: value!,
-                        usePrimaryCard: _source?.usePrimaryCard ?? true,
+                      RadioListTile<KidPaymentApprovalMode>(
+                        value: KidPaymentApprovalMode.autoApproval,
+                        groupValue: source.mode,
+                        onChanged: (value) => setState(
+                          () => _source = KidPaymentSource(
+                            cardId: source.cardId,
+                            mode: value!,
+                            usePrimaryCard: source.usePrimaryCard,
+                          ),
+                        ),
+                        title: const Text('Aprobación automática'),
                       ),
-                    ),
-                    title: const Text('Aprobación automática'),
-                  ),
-                  RadioListTile<KidPaymentApprovalMode>(
-                    value: KidPaymentApprovalMode.manualApproval,
-                    groupValue: _source?.mode,
-                    onChanged: (value) => setState(
-                      () => _source = KidPaymentSource(
-                        cardId: _source?.cardId,
-                        mode: value!,
-                        usePrimaryCard: _source?.usePrimaryCard ?? true,
+                      RadioListTile<KidPaymentApprovalMode>(
+                        value: KidPaymentApprovalMode.manualApproval,
+                        groupValue: source.mode,
+                        onChanged: (value) => setState(
+                          () => _source = KidPaymentSource(
+                            cardId: source.cardId,
+                            mode: value!,
+                            usePrimaryCard: source.usePrimaryCard,
+                          ),
+                        ),
+                        title: const Text('Requiere aprobación del tutor'),
                       ),
-                    ),
-                    title: const Text('Requiere aprobación del tutor'),
+                      const SizedBox(height: AppSpacing.lg),
+                      CiervoButton(
+                        label: state.saving ? 'Guardando...' : 'Guardar',
+                        icon: Icons.save_outlined,
+                        state: state.saving
+                            ? CiervoButtonState.loading
+                            : CiervoButtonState.normal,
+                        onPressed: state.saving
+                            ? null
+                            : () => context.read<KidPaymentSourceBloc>().add(
+                                KidPaymentSourceSaveRequested(source),
+                              ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  CiervoButton(
-                    label: _saving ? 'Guardando...' : 'Guardar',
-                    icon: Icons.save_outlined,
-                    state: _saving
-                        ? CiervoButtonState.loading
-                        : CiervoButtonState.normal,
-                    onPressed: _saving ? null : _save,
-                  ),
-                ],
-              ),
-            ),
+                ),
+        );
+      },
     );
   }
 }

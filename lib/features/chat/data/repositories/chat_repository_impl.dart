@@ -15,12 +15,13 @@ class ChatRepositoryImpl implements ChatRepository {
   final ChatRemoteDataSource _remote;
 
   @override
-  Future<Result<List<ChatConversation>>> conversations() => _guard(
-    () async => (await _remote.conversations())
-        .whereType<Map<String, dynamic>>()
-        .map(conversationFromJson)
-        .toList(),
-  );
+  Future<Result<List<ChatConversation>>> conversations({String? folder}) =>
+      _guard(
+        () async => (await _remote.conversations(folder: folder))
+            .whereType<Map<String, dynamic>>()
+            .map(conversationFromJson)
+            .toList(),
+      );
 
   @override
   Future<Result<ChatConversation>> conversation(String id) =>
@@ -93,8 +94,15 @@ class ChatRepositoryImpl implements ChatRepository {
   );
 
   @override
-  Future<Result<ChatMessage>> sendText(String id, String body) =>
-      _guard(() async => messageFromJson(await _remote.sendText(id, body)));
+  Future<Result<ChatMessage>> sendText(
+    String id,
+    String body, {
+    String? replyToMessageId,
+  }) => _guard(
+    () async => messageFromJson(
+      await _remote.sendText(id, body, replyToMessageId: replyToMessageId),
+    ),
+  );
 
   @override
   Future<Result<ChatMessage>> sendTypedMessage(
@@ -107,6 +115,7 @@ class ChatRepositoryImpl implements ChatRepository {
     String? thumbnailUrl,
     String? storagePath,
     String? mediaType,
+    String? replyToMessageId,
   }) => _guard(
     () async => messageFromJson(
       await _remote.sendTypedMessage(
@@ -119,6 +128,7 @@ class ChatRepositoryImpl implements ChatRepository {
         thumbnailUrl: thumbnailUrl,
         storagePath: storagePath,
         mediaType: mediaType,
+        replyToMessageId: replyToMessageId,
       ),
     ),
   );
@@ -146,35 +156,136 @@ class ChatRepositoryImpl implements ChatRepository {
   Future<Result<ChatMessage>> sendMedia(
     String id,
     String path,
-    String fileName,
-  ) => _guard(() async {
-    final uploaded = await const ChatImageUploader().uploadForConversation(
-      conversationId: id,
-      localPath: path,
-      fileName: fileName,
-    );
-    if (uploaded != null) {
-      final isVideo =
-          (uploaded.mediaType ?? '').startsWith('video/') ||
-          ImageUploadValidator.isVideo(path: path, fileName: fileName);
-      return messageFromJson(
-        await _remote.sendTypedMessage(
-          id,
-          messageType: isVideo ? 'Video' : 'Image',
-          body: '',
-          mediaUrl: uploaded.mediaUrl,
-          storagePath: uploaded.storagePath,
-          mediaType: uploaded.mediaType,
-          attachmentUrl: uploaded.mediaUrl,
-        ),
+    String fileName, {
+    String? type,
+    int? durationSeconds,
+    String? replyToMessageId,
+    String? body,
+  }) => _guard(() async {
+    final resolvedType =
+        type ??
+        (ImageUploadValidator.isAudio(path: path, fileName: fileName)
+            ? 'Voice'
+            : ImageUploadValidator.isVideo(path: path, fileName: fileName)
+            ? 'Video'
+            : 'Image');
+    final useMultipart =
+        resolvedType == 'Voice' ||
+        resolvedType == 'Audio' ||
+        resolvedType == 'Video' ||
+        resolvedType == 'File' ||
+        replyToMessageId != null;
+    if (!useMultipart) {
+      final uploaded = await const ChatImageUploader().uploadForConversation(
+        conversationId: id,
+        localPath: path,
+        fileName: fileName,
       );
+      if (uploaded != null) {
+        return messageFromJson(
+          await _remote.sendTypedMessage(
+            id,
+            messageType: resolvedType,
+            body: body ?? '',
+            mediaUrl: uploaded.mediaUrl,
+            storagePath: uploaded.storagePath,
+            mediaType: uploaded.mediaType,
+            attachmentUrl: uploaded.mediaUrl,
+            replyToMessageId: replyToMessageId,
+          ),
+        );
+      }
     }
-    return messageFromJson(await _remote.sendMedia(id, path, fileName));
+    return messageFromJson(
+      await _remote.sendMedia(
+        id,
+        path,
+        fileName,
+        type: resolvedType,
+        durationSeconds: durationSeconds,
+        replyToMessageId: replyToMessageId,
+        body: body,
+      ),
+    );
   });
+
+  @override
+  Future<Result<void>> toggleReaction({
+    required String conversationId,
+    required String messageId,
+    required String emoji,
+  }) => _guard(
+    () => _remote.toggleReaction(
+      conversationId: conversationId,
+      messageId: messageId,
+      emoji: emoji,
+    ),
+  );
 
   @override
   Future<Result<void>> markAsRead(String id) => _guard(() async {
     await _remote.markAsRead(id);
+  });
+
+  @override
+  Future<Result<void>> reportConversation({
+    required String conversationId,
+    required String reason,
+    String? description,
+  }) => _guard(
+    () => _remote.reportConversation(
+      conversationId: conversationId,
+      reason: reason,
+      description: description,
+    ),
+  );
+
+  @override
+  Future<Result<void>> shareCommerce({
+    required int targetUserId,
+    required int businessId,
+    String? message,
+    String? conversationId,
+  }) => _guard(() async {
+    await _remote.shareTyped(
+      path: 'commerce/share',
+      targetUserId: targetUserId,
+      conversationId: conversationId,
+      message: message,
+      extra: {'businessId': businessId},
+    );
+  });
+
+  @override
+  Future<Result<void>> shareQr({
+    required int targetUserId,
+    required String qrPayload,
+    String? message,
+    String? conversationId,
+  }) => _guard(() async {
+    await _remote.shareTyped(
+      path: 'qr/share',
+      targetUserId: targetUserId,
+      conversationId: conversationId,
+      message: message,
+      extra: {'qrPayload': qrPayload},
+    );
+  });
+
+  @override
+  Future<Result<void>> sharePaymentRequest({
+    required int targetUserId,
+    required String paymentRequestId,
+    String? message,
+    String? conversationId,
+  }) => _guard(() async {
+    await _remote.shareTyped(
+      path: 'payment-requests/share',
+      targetUserId: targetUserId,
+      conversationId: conversationId,
+      message: message,
+      extra: {'paymentRequestId': paymentRequestId},
+    );
   });
 
   @override

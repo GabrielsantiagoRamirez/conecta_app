@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
@@ -15,19 +15,34 @@ import '../../../catalogs/domain/entities/settlement_catalog.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../domain/entities/delivery_models.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/delivery_settlement_account_bloc.dart';
 
-class DeliverySettlementAccountPage extends StatefulWidget {
+class DeliverySettlementAccountPage extends StatelessWidget {
   const DeliverySettlementAccountPage({super.key, this.profile});
 
   final DeliveryProfile? profile;
 
   @override
-  State<DeliverySettlementAccountPage> createState() =>
-      _DeliverySettlementAccountPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => DeliverySettlementAccountBloc(
+      getIt<DeliveryRepository>(),
+      catalogRepository: getIt<CatalogRepository>(),
+      profileRepository: getIt<ProfileRepository>(),
+    )..add(DeliverySettlementAccountStarted()),
+    child: const _DeliverySettlementAccountForm(),
+  );
 }
 
-class _DeliverySettlementAccountPageState
-    extends State<DeliverySettlementAccountPage> {
+class _DeliverySettlementAccountForm extends StatefulWidget {
+  const _DeliverySettlementAccountForm();
+
+  @override
+  State<_DeliverySettlementAccountForm> createState() =>
+      _DeliverySettlementAccountFormState();
+}
+
+class _DeliverySettlementAccountFormState
+    extends State<_DeliverySettlementAccountForm> {
   final _formKey = GlobalKey<FormState>();
   final _accountNumber = TextEditingController();
   final _holderName = TextEditingController();
@@ -35,34 +50,8 @@ class _DeliverySettlementAccountPageState
   final _phoneNumber = TextEditingController();
   final _walletIdentifier = TextEditingController();
 
-  List<SettlementCountry> _countries = const [];
-  List<BankOption> _banks = const [];
-  List<SettlementMethodOption> _methods = const [];
-  SettlementPolicy _policy = SettlementPolicy.fallback;
-  DeliverySettlementAccountDetails? _current;
-
-  String? _countryCode;
-  String? _methodCode;
-  String? _bankId;
-  String? _accountType;
-  bool _loading = true;
-  bool _saving = false;
-  String? _error;
-  bool _countryUnsupported = false;
-
-  SettlementMethodOption? get _selectedMethod {
-    if (_methodCode == null) return null;
-    for (final method in _methods) {
-      if (method.code == _methodCode) return method;
-    }
-    return null;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
+  DeliverySettlementAccountState get form =>
+      context.read<DeliverySettlementAccountBloc>().state;
 
   @override
   void dispose() {
@@ -74,172 +63,37 @@ class _DeliverySettlementAccountPageState
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _countryUnsupported = false;
-    });
-
-    final catalog = getIt<CatalogRepository>();
-    final delivery = getIt<DeliveryRepository>();
-    final profileResult = await getIt<ProfileRepository>().getMe();
-    final profileCountry = profileResult.when(
-      success: (profile) => profile.countryCode,
-      failure: (_) => null,
-    );
-
-    final countriesResult = await catalog.settlementCountries();
-    final accountResult = await delivery.settlementAccount();
-
-    var countryCode = profileCountry?.trim();
-    countriesResult.when(
-      success: (countries) {
-        _countries = countries;
-        if ((countryCode ?? '').isEmpty) {
-          countryCode = countries.isNotEmpty ? countries.first.code : 'CO';
-        }
-        if (countries.isNotEmpty &&
-            !countries.any((c) => c.code == countryCode)) {
-          _countryUnsupported = true;
-          _error =
-              'Tu país no está disponible para configurar liquidaciones todavía.';
-        }
-      },
-      failure: (error) {
-        if ((countryCode ?? '').isEmpty) {
-          countryCode = 'CO';
-        }
-        _countries = SettlementCatalogSeed.countries;
-        _error ??= UserErrorMessage.from(error);
-      },
-    );
-
-    _countryCode = countryCode ?? 'CO';
-
-    if (_countryUnsupported) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-      return;
-    }
-
-    final banks = await catalog.banks(country: _countryCode!);
-    final methods = await catalog.settlementMethods(country: _countryCode!);
-    final policy = await catalog.settlementPolicy(country: _countryCode!);
-
-    if (!mounted) return;
-
-    setState(() {
-      accountResult.when(
-        success: (value) => _current = value,
-        failure: (error) => _error = UserErrorMessage.from(error),
-      );
-
-      banks.when(
-        success: (value) => _banks = value,
-        failure: (error) {
-          _banks = SettlementCatalogSeed.banksFor(_countryCode!);
-          _error ??= UserErrorMessage.from(error);
-        },
-      );
-
-      methods.when(
-        success: (value) {
-          _methods = value;
-          _methodCode =
-              _current?.settlementMethod ??
-              (value.isNotEmpty ? value.first.code : null);
-        },
-        failure: (error) {
-          _methods = SettlementCatalogSeed.methodsFor(_countryCode!);
-          _methodCode =
-              _current?.settlementMethod ??
-              (_methods.isNotEmpty ? _methods.first.code : null);
-          _error ??= UserErrorMessage.from(error);
-        },
-      );
-
-      _policy = policy.when(
-        success: (value) => value,
-        failure: (_) => SettlementPolicy.fallback,
-      );
-
-      _applyCurrentAccount();
-
-      _loading = false;
-    });
-  }
-
-  Future<void> _onCountryChanged(String? code) async {
-    if (code == null || code == _countryCode) return;
-    setState(() {
-      _countryCode = code;
-      _loading = true;
-      _bankId = null;
-      _methodCode = null;
-      _methods = const [];
-      _banks = const [];
-    });
-    final catalog = getIt<CatalogRepository>();
-    final banks = await catalog.banks(country: code);
-    final methods = await catalog.settlementMethods(country: code);
-    final policy = await catalog.settlementPolicy(country: code);
-    if (!mounted) return;
-    setState(() {
-      banks.when(
-        success: (value) => _banks = value,
-        failure: (error) {
-          _banks = SettlementCatalogSeed.banksFor(code);
-          _error = UserErrorMessage.from(error);
-        },
-      );
-      methods.when(
-        success: (value) {
-          _methods = value;
-          _methodCode = value.isNotEmpty ? value.first.code : null;
-        },
-        failure: (error) {
-          _methods = SettlementCatalogSeed.methodsFor(code);
-          _methodCode = _methods.isNotEmpty ? _methods.first.code : null;
-          _error = UserErrorMessage.from(error);
-        },
-      );
-      _policy = policy.when(
-        success: (value) => value,
-        failure: (_) => SettlementPolicy.fallback,
-      );
-      _accountType = null;
-      _loading = false;
-    });
-  }
-
-  void _applyCurrentAccount() {
-    final current = _current;
-    if (current == null) return;
-
-    _accountType = current.accountType;
-    if (current.bankName != null && _banks.isNotEmpty) {
-      final bankName = current.bankName!.toLowerCase();
-      _bankId = _banks
-          .where((bank) => bank.name.toLowerCase() == bankName)
-          .map((bank) => bank.id)
-          .firstOrNull;
-    }
-  }
-
   List<({String value, String label})> get _accountTypeOptions =>
-      SettlementCatalogSeed.accountTypesFor(_countryCode ?? 'CO');
+      SettlementCatalogSeed.accountTypesFor(form.countryCode ?? 'CO');
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
+    return BlocConsumer<
+      DeliverySettlementAccountBloc,
+      DeliverySettlementAccountState
+    >(
+      listenWhen: (previous, current) =>
+          previous.noticeNonce != current.noticeNonce,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null || notice.isEmpty) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, _) => _buildForm(context),
+    );
+  }
+
+  Widget _buildForm(BuildContext context) {
+    if (form.loading) {
       return Scaffold(
         appBar: AppBar(title: const Text('Cuenta de liquidación')),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
 
-    if (_countryUnsupported) {
+    if (form.countryUnsupported) {
       return Scaffold(
         appBar: AppBar(title: const Text('Cuenta de liquidación')),
         body: Padding(
@@ -247,14 +101,17 @@ class _DeliverySettlementAccountPageState
           child: CiervoErrorState(
             title: 'País no disponible',
             description:
-                _error ?? 'No podemos configurar liquidaciones en tu país.',
-            onRetry: _load,
+                form.errorMessage ??
+                'No podemos configurar liquidaciones en tu país.',
+            onRetry: () => context.read<DeliverySettlementAccountBloc>().add(
+              DeliverySettlementAccountStarted(),
+            ),
           ),
         ),
       );
     }
 
-    if (_methods.isEmpty) {
+    if (form.methods.isEmpty) {
       return Scaffold(
         appBar: AppBar(title: const Text('Cuenta de liquidación')),
         body: Padding(
@@ -262,11 +119,13 @@ class _DeliverySettlementAccountPageState
           child: CiervoEmptyState(
             title: 'Sin métodos disponibles',
             description:
-                _error ??
+                form.errorMessage ??
                 'No hay métodos de liquidación para tu país en este momento.',
             icon: Icons.account_balance_outlined,
             actionLabel: 'Reintentar',
-            onAction: _load,
+            onAction: () => context.read<DeliverySettlementAccountBloc>().add(
+              DeliverySettlementAccountStarted(),
+            ),
           ),
         ),
       );
@@ -275,24 +134,27 @@ class _DeliverySettlementAccountPageState
     return Scaffold(
       appBar: AppBar(title: const Text('Cuenta de liquidación')),
       body: AbsorbPointer(
-        absorbing: _saving,
+        absorbing: form.saving,
         child: Form(
           key: _formKey,
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
-              if (_error != null)
+              if (form.errorMessage != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
                   child: Text(
-                    _error!,
+                    form.errorMessage!,
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
                   ),
                 ),
-              if (_current != null)
-                _StatusCard(details: _current!, countryCode: _countryCode),
+              if (form.current != null)
+                _StatusCard(
+                  details: form.current!,
+                  countryCode: form.countryCode,
+                ),
               CiervoCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -302,22 +164,22 @@ class _DeliverySettlementAccountPageState
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    Text(_policy.policyMessage),
+                    Text(form.policy.policyMessage),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
-                      _policy.securityMessage,
+                      form.policy.securityMessage,
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
-              if (_countries.length > 1)
+              if (form.countries.length > 1)
                 DropdownButtonFormField<String>(
-                  value: _countryCode,
+                  value: form.countryCode,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'País'),
-                  items: _countries
+                  items: form.countries
                       .map(
                         (country) => DropdownMenuItem(
                           value: country.code,
@@ -328,9 +190,14 @@ class _DeliverySettlementAccountPageState
                         ),
                       )
                       .toList(),
-                  onChanged: _onCountryChanged,
+                  onChanged: (value) {
+                    if (value == null) return;
+                    context.read<DeliverySettlementAccountBloc>().add(
+                      DeliverySettlementCountryChanged(value),
+                    );
+                  },
                 )
-              else if (_countryCode != null)
+              else if (form.countryCode != null)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.public),
@@ -339,12 +206,12 @@ class _DeliverySettlementAccountPageState
                 ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<String>(
-                value: _methodCode,
+                value: form.methodCode,
                 isExpanded: true,
                 decoration: const InputDecoration(
                   labelText: 'Método de liquidación',
                 ),
-                items: _methods
+                items: form.methods
                     .map(
                       (item) => DropdownMenuItem(
                         value: item.code,
@@ -352,10 +219,9 @@ class _DeliverySettlementAccountPageState
                       ),
                     )
                     .toList(),
-                onChanged: (value) => setState(() {
-                  _methodCode = value;
-                  _bankId = null;
-                }),
+                onChanged: (value) => context
+                    .read<DeliverySettlementAccountBloc>()
+                    .add(DeliverySettlementMethodChanged(value)),
                 validator: (value) =>
                     value == null ? 'Selecciona un método' : null,
               ),
@@ -363,9 +229,9 @@ class _DeliverySettlementAccountPageState
               ..._buildDynamicFields(),
               const SizedBox(height: AppSpacing.lg),
               CiervoButton(
-                label: _saving ? 'Guardando…' : 'Guardar cuenta',
+                label: form.saving ? 'Guardando…' : 'Guardar cuenta',
                 icon: Icons.account_balance_outlined,
-                state: _saving
+                state: form.saving
                     ? CiervoButtonState.loading
                     : CiervoButtonState.normal,
                 onPressed: _save,
@@ -386,13 +252,15 @@ class _DeliverySettlementAccountPageState
   }
 
   String _countryLabel() {
-    final match = _countries.where((c) => c.code == _countryCode).firstOrNull;
+    final match = form.countries
+        .where((c) => c.code == form.countryCode)
+        .firstOrNull;
     if (match != null) return _countryDisplayName(match);
-    return CountryRegistration.countryLabel(_countryCode ?? '');
+    return CountryRegistration.countryLabel(form.countryCode ?? '');
   }
 
   List<Widget> _buildDynamicFields() {
-    final method = _selectedMethod;
+    final method = form.selectedMethod;
     if (method == null) return const [];
 
     final fields = method.requiredFields.isNotEmpty
@@ -420,7 +288,7 @@ class _DeliverySettlementAccountPageState
     final key = field.toLowerCase();
     switch (key) {
       case 'bankid':
-        if (_banks.isEmpty) {
+        if (form.banks.isEmpty) {
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Text(
@@ -432,15 +300,15 @@ class _DeliverySettlementAccountPageState
         return Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.md),
           child: DropdownButtonFormField<String>(
-            value: _bankId,
+            value: form.bankId,
             isExpanded: true,
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
-            items: _banks
+            items: form.banks
                 .map(
                   (bank) => DropdownMenuItem(
                     value: bank.id,
@@ -448,7 +316,9 @@ class _DeliverySettlementAccountPageState
                   ),
                 )
                 .toList(),
-            onChanged: (value) => setState(() => _bankId = value),
+            onChanged: (value) => context
+                .read<DeliverySettlementAccountBloc>()
+                .add(DeliverySettlementBankChanged(value)),
             validator: (value) => value == null ? 'Selecciona un banco' : null,
           ),
         );
@@ -456,12 +326,12 @@ class _DeliverySettlementAccountPageState
         return Padding(
           padding: const EdgeInsets.only(bottom: AppSpacing.md),
           child: DropdownButtonFormField<String>(
-            value: _accountType,
+            value: form.accountType,
             isExpanded: true,
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
             items: _accountTypeOptions
@@ -472,7 +342,9 @@ class _DeliverySettlementAccountPageState
                   ),
                 )
                 .toList(),
-            onChanged: (value) => setState(() => _accountType = value),
+            onChanged: (value) => context
+                .read<DeliverySettlementAccountBloc>()
+                .add(DeliverySettlementAccountTypeChanged(value)),
             validator: (value) =>
                 value == null ? 'Selecciona el tipo de cuenta' : null,
           ),
@@ -485,7 +357,7 @@ class _DeliverySettlementAccountPageState
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
             validator: (value) => value == null || value.trim().isEmpty
@@ -501,7 +373,7 @@ class _DeliverySettlementAccountPageState
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
             validator: (value) => value == null || value.trim().isEmpty
@@ -517,11 +389,11 @@ class _DeliverySettlementAccountPageState
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
             validator: (value) => value == null || value.trim().isEmpty
-                ? _countryCode?.toUpperCase() == 'CL'
+                ? form.countryCode?.toUpperCase() == 'CL'
                       ? 'Ingresa el RUT'
                       : 'Ingresa el documento'
                 : null,
@@ -536,9 +408,9 @@ class _DeliverySettlementAccountPageState
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
-              hintText: _countryCode?.toUpperCase() == 'CL'
+              hintText: form.countryCode?.toUpperCase() == 'CL'
                   ? '+56 9 XXXX XXXX'
                   : '+57 3XX XXX XXXX',
             ),
@@ -555,7 +427,7 @@ class _DeliverySettlementAccountPageState
             decoration: InputDecoration(
               labelText: DisplayLabels.settlementFieldLabel(
                 field,
-                countryCode: _countryCode,
+                countryCode: form.countryCode,
               ),
             ),
             validator: (value) => value == null || value.trim().isEmpty
@@ -569,23 +441,23 @@ class _DeliverySettlementAccountPageState
   }
 
   Future<void> _save() async {
+    final current = form;
     if (!_formKey.currentState!.validate() ||
-        _methodCode == null ||
-        _countryCode == null) {
+        current.methodCode == null ||
+        current.countryCode == null) {
       return;
     }
-    setState(() => _saving = true);
 
-    final method = _selectedMethod;
+    final method = current.selectedMethod;
     final fields = method?.requiredFields.isNotEmpty == true
         ? method!.requiredFields
-        : _defaultFieldsForMethod(_methodCode!);
+        : _defaultFieldsForMethod(current.methodCode!);
 
     String? pick(String name) {
-      if (!fields.any((f) => f.toLowerCase() == name)) return null;
+      if (!fields.any((field) => field.toLowerCase() == name)) return null;
       return switch (name) {
-        'bankid' => _bankId,
-        'accounttype' => _accountType,
+        'bankid' => current.bankId,
+        'accounttype' => current.accountType,
         'accountnumber' => _accountNumber.text.trim(),
         'holdername' => _holderName.text.trim(),
         'documentnumber' => _documentNumber.text.trim(),
@@ -595,37 +467,20 @@ class _DeliverySettlementAccountPageState
       };
     }
 
-    final account = DeliverySettlementAccount(
-      countryCode: _countryCode!,
-      settlementMethod: _methodCode!,
-      bankId: pick('bankid'),
-      accountType: pick('accounttype'),
-      accountNumber: pick('accountnumber'),
-      holderName: pick('holdername'),
-      documentNumber: pick('documentnumber'),
-      phoneNumber: pick('phonenumber'),
-      walletIdentifier: pick('walletidentifier'),
-    );
-
-    final result = await getIt<DeliveryRepository>().updateSettlementAccount(
-      account,
-    );
-    if (!mounted) return;
-    setState(() => _saving = false);
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Tu cuenta fue enviada a revisión. Te avisaremos cuando sea aprobada.',
-            ),
-          ),
-        );
-        _load();
-      },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
+    context.read<DeliverySettlementAccountBloc>().add(
+      DeliverySettlementSaveRequested(
+        DeliverySettlementAccount(
+          countryCode: current.countryCode!,
+          settlementMethod: current.methodCode!,
+          bankId: pick('bankid'),
+          accountType: pick('accounttype'),
+          accountNumber: pick('accountnumber'),
+          holderName: pick('holdername'),
+          documentNumber: pick('documentnumber'),
+          phoneNumber: pick('phonenumber'),
+          walletIdentifier: pick('walletidentifier'),
+        ),
+      ),
     );
   }
 }

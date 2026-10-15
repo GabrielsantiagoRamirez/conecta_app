@@ -42,7 +42,6 @@ abstract final class DisplayLabels {
       'restaurantes' => 'Restaurantes',
       'licorerias' => 'Licorerías',
       'farmacias' => 'Farmacias',
-      'turismo' => 'Turismo',
       'transporte' => 'Transporte',
       'cafeterias_nocturnas' => 'Cafeterías nocturnas',
       'eventos_conciertos' => 'Eventos y conciertos',
@@ -288,6 +287,15 @@ abstract final class DisplayLabels {
     if (text.contains('security') || text.contains('kyc')) return 'Seguridad';
     return _humanize(key);
   }
+
+  static String inboxGroup(String group) => switch (group.toLowerCase()) {
+    'pagos' || 'wallet' || 'payments' => 'Pagos',
+    'chat' || 'messages' || 'mensajes' => 'Chat',
+    'compras' || 'delivery' || 'reservas' || 'orders' => 'Compras',
+    'seguridad' || 'security' => 'Seguridad',
+    'all' || 'todas' => 'Todas',
+    _ => notificationPreference(group),
+  };
 
   static String notificationGroup(String group) => switch (group) {
     'Wallet' => 'Billetera',
@@ -563,7 +571,7 @@ abstract final class DisplayLabels {
       'user' || 'email' => 'Ingresa tu correo electrónico.',
       'birthdate' => 'Selecciona tu fecha de nacimiento.',
       'businessid' =>
-        'Elige un comercio primero. Abre Pinduck desde Comercios.',
+        'Elige un comercio primero. Abre Pindunk desde Comercios.',
       _ => 'Completa todos los campos obligatorios.',
     };
   }

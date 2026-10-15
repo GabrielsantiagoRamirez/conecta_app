@@ -11,7 +11,7 @@ import '../../../../shared/widgets/kids_mode_banner.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/experience/experience_mode.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/geo/geo_repository.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/sync/home_feed_refresh.dart';
@@ -24,7 +24,6 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../shared/widgets/staggered_reveal.dart';
 import '../../../discovery/presentation/widgets/activity_feed_section.dart';
-import '../../../safety/domain/repositories/safety_repository.dart';
 import '../../../bonuses/presentation/pages/bonuses_pages.dart';
 import '../../../campaigns/presentation/widgets/paid_campaign_banner_section.dart';
 import '../../../favorites/presentation/widgets/home_favorites_section.dart';
@@ -36,17 +35,39 @@ import '../../../location/data/client_location_repository.dart';
 import '../../../place_detail/presentation/pages/place_detail_page.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../domain/entities/home_place.dart';
-import '../cubit/home_discovery_cubit.dart';
+import '../bloc/home_discovery_bloc.dart';
+import '../bloc/home_discovery_event.dart';
 import '../cubit/home_discovery_state.dart';
 import '../widgets/home_category_list.dart';
 import '../widgets/home_place_card.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/home_services_grid.dart';
 import '../widgets/home_top_bar.dart';
+import '../../../ciervo_ai/presentation/widgets/ciervo_ai_home_card.dart';
 import '../widgets/location_permission_card.dart';
 import '../widgets/smart_filters_sheet.dart';
+import '../../../onboarding/entry_permissions_prompt.dart';
 import '../../../promotions/presentation/widgets/gold_trial_promotion_sheet.dart';
 import '../../../memberships/presentation/widgets/membership_renewal_reminder.dart';
+
+Future<void> _runHomeDiscovery(
+  HomeDiscoveryBloc bloc,
+  HomeDiscoveryEvent event,
+) {
+  var sawLoading = false;
+  final pending = bloc.stream.firstWhere((state) {
+    if (state.status == HomeDiscoveryStatus.loading) {
+      sawLoading = true;
+      return false;
+    }
+    return sawLoading &&
+        (state.status == HomeDiscoveryStatus.loaded ||
+            state.status == HomeDiscoveryStatus.empty ||
+            state.status == HomeDiscoveryStatus.failure);
+  });
+  bloc.add(event);
+  return pending;
+}
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -64,15 +85,15 @@ class HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => HomeDiscoveryCubit(
+      create: (_) => HomeDiscoveryBloc(
         locationService: getIt<LocationService>(),
         discoveryRepository: getIt<DiscoveryRepository>(),
         clientLocationRepository: getIt<ClientLocationRepository>(),
         businessCategoriesRepository: getIt<BusinessCategoriesRepository>(),
         geoRepository: getIt<GeoRepository>(),
         profileRepository: getIt<ProfileRepository>(),
-        initialExperienceMode: context.read<ExperienceModeCubit>().state.mode,
-      )..initialize(),
+        initialExperienceMode: context.read<ExperienceModeBloc>().state.mode,
+      )..add(const HomeDiscoveryInitialize()),
       child: _HomeView(key: _viewKey),
     );
   }
@@ -96,7 +117,6 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    getIt<SafetyRepository>().refreshLocalFilters();
     _kidContext = getIt<SelectedKidContext>();
     _kidContext.addListener(_onKidModeChanged);
     _autoRefreshTimer = Timer.periodic(const Duration(minutes: 3), (_) {
@@ -104,6 +124,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
       _refreshFeedSections();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await EntryPermissionsPrompt.showIfNeeded(context);
       if (!mounted) return;
       await showGoldTrialPromotionIfEligible(context);
       if (!mounted) return;
@@ -123,6 +145,22 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(_refreshPermissionsOnResume());
+    }
+  }
+
+  Future<void> _refreshPermissionsOnResume() async {
+    await EntryPermissionsPrompt.showIfNeeded(context);
+    if (!mounted) return;
+    final status = await getIt<LocationService>().permissionStatus();
+    if (!mounted) return;
+    if (status == AppLocationPermissionStatus.granted) {
+      await _runHomeDiscovery(
+        context.read<HomeDiscoveryBloc>(),
+        const HomeDiscoveryRequestLocation(),
+      );
+    }
   }
 
   void _focusCommerceSearch() {
@@ -163,49 +201,49 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   void _refreshFeedSections() {
     if (!mounted) return;
     HomeFeedRefresh.instance.refreshAll();
-    final cubit = context.read<HomeDiscoveryCubit>();
+    final cubit = context.read<HomeDiscoveryBloc>();
     final state = cubit.state;
     if (state.usingLocation) {
-      cubit.loadNearby();
+      cubit.add(const HomeDiscoveryLoadNearby());
     } else {
-      cubit.loadGeneral();
+      cubit.add(const HomeDiscoveryLoadGeneral());
     }
   }
 
   Future<void> _onPullRefresh(
-    HomeDiscoveryCubit cubit,
+    HomeDiscoveryBloc cubit,
     bool usingLocation,
   ) async {
     HomeFeedRefresh.instance.refreshAll();
     if (usingLocation) {
-      await cubit.loadNearby();
+      await _runHomeDiscovery(cubit, const HomeDiscoveryLoadNearby());
     } else {
-      await cubit.loadGeneral();
+      await _runHomeDiscovery(cubit, const HomeDiscoveryLoadGeneral());
     }
   }
 
   void _onKidModeChanged() {
     if (!mounted) return;
     setState(() {});
-    final cubit = context.read<HomeDiscoveryCubit>();
+    final cubit = context.read<HomeDiscoveryBloc>();
     if (cubit.state.permissionStatus == AppLocationPermissionStatus.granted) {
-      cubit.loadNearby();
+      cubit.add(const HomeDiscoveryLoadNearby());
     } else {
-      cubit.loadGeneral();
+      cubit.add(const HomeDiscoveryLoadGeneral());
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<ExperienceModeCubit, ExperienceModeState>(
+    return BlocBuilder<ExperienceModeBloc, ExperienceModeState>(
       builder: (context, modeState) {
-        return BlocBuilder<HomeDiscoveryCubit, HomeDiscoveryState>(
+        return BlocBuilder<HomeDiscoveryBloc, HomeDiscoveryState>(
           builder: (context, state) {
-            final cubit = context.read<HomeDiscoveryCubit>();
+            final cubit = context.read<HomeDiscoveryBloc>();
             if (state.experienceMode != modeState.mode) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (context.mounted) {
-                  cubit.setExperienceMode(modeState.mode);
+                  cubit.add(HomeDiscoverySetExperienceMode(modeState.mode));
                 }
               });
             }
@@ -240,17 +278,24 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                   mode: modeState.mode,
                                   activeFilterCount: state.filters.activeCount,
                                   onModeChanged: (mode) {
-                                    context.read<ExperienceModeCubit>().setMode(
-                                      mode,
+                                    context.read<ExperienceModeBloc>().add(
+                                      ExperienceModeSetMode(mode),
                                     );
                                   },
+                                  onOpenAi: () => context.push(
+                                    '/ai',
+                                    extra: state.city,
+                                  ),
                                   onOpenFilters: () async {
                                     final applied = await showSmartFiltersSheet(
                                       context: context,
                                       initial: state.filters,
                                     );
                                     if (applied != null && context.mounted) {
-                                      await cubit.applyFilters(applied);
+                                      await _runHomeDiscovery(
+                                        cubit,
+                                        HomeDiscoveryApplyFilters(applied),
+                                      );
                                     }
                                   },
                                 ),
@@ -286,23 +331,33 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                   variant: CiervoButtonVariant.secondary,
                                   onPressed: () => context.push('/marketplace'),
                                 ),
+                                const SizedBox(height: AppSpacing.md),
+                                CiervoAiHomeCard(city: state.city),
                                 if (shouldShowPermission) ...[
                                   const SizedBox(height: AppSpacing.lg),
                                   LocationPermissionCard(
                                     status: state.permissionStatus,
-                                    onAllow: cubit.requestLocation,
-                                    onContinueWithoutLocation:
-                                        cubit.loadGeneral,
-                                    onOpenSettings: cubit.openAppSettings,
-                                    onOpenLocationSettings:
-                                        cubit.openLocationSettings,
+                                    onAllow: () => cubit.add(
+                                      const HomeDiscoveryRequestLocation(),
+                                    ),
+                                    onContinueWithoutLocation: () => cubit.add(
+                                      const HomeDiscoveryLoadGeneral(),
+                                    ),
+                                    onOpenSettings: () => cubit.add(
+                                      const HomeDiscoveryOpenAppSettings(),
+                                    ),
+                                    onOpenLocationSettings: () => cubit.add(
+                                      const HomeDiscoveryOpenLocationSettings(),
+                                    ),
                                   ),
                                 ],
                                 const SizedBox(height: AppSpacing.lg),
                                 HomeCategoryList(
                                   categories: cubit.categories,
                                   selectedCategory: state.selectedCategory,
-                                  onCategorySelected: cubit.selectCategory,
+                                  onCategorySelected: (category) => cubit.add(
+                                    HomeDiscoverySelectCategory(category),
+                                  ),
                                 ),
                                 const SizedBox(height: AppSpacing.lg),
                               ],
@@ -422,7 +477,9 @@ class _DiscoveryResults extends StatelessWidget {
         child: CiervoErrorState(
           title: 'No pudimos cargar experiencias',
           description: state.errorMessage ?? 'Intenta nuevamente.',
-          onRetry: context.read<HomeDiscoveryCubit>().loadGeneral,
+          onRetry: () => context.read<HomeDiscoveryBloc>().add(
+            const HomeDiscoveryLoadGeneral(),
+          ),
         ),
       ),
       HomeDiscoveryStatus.loaded => SliverList.separated(
@@ -497,7 +554,7 @@ class _DiscoveryEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cubit = context.read<HomeDiscoveryCubit>();
+    final cubit = context.read<HomeDiscoveryBloc>();
     final show24h = state.experienceMode != ExperienceMode.allDay;
 
     return Column(
@@ -517,16 +574,19 @@ class _DiscoveryEmptyState extends StatelessWidget {
               : 'Ampliar radio',
           onAction: () async {
             if (state.filters.hasActiveFilters) {
-              await cubit.applyFilters(const DiscoverySmartFilters());
-              return;
-            }
-            if (show24h) {
-              await context.read<ExperienceModeCubit>().setMode(
-                ExperienceMode.allDay,
+              await _runHomeDiscovery(
+                cubit,
+                const HomeDiscoveryApplyFilters(DiscoverySmartFilters()),
               );
               return;
             }
-            await cubit.expandRadius();
+            if (show24h) {
+              await context.read<ExperienceModeBloc>().run(
+                ExperienceModeSetMode(ExperienceMode.allDay),
+              );
+              return;
+            }
+            await _runHomeDiscovery(cubit, const HomeDiscoveryExpandRadius());
           },
         ),
         if (!state.filters.hasActiveFilters && show24h) ...[
@@ -534,7 +594,7 @@ class _DiscoveryEmptyState extends StatelessWidget {
           CiervoButton(
             label: 'Ampliar radio',
             icon: Icons.radar_outlined,
-            onPressed: cubit.expandRadius,
+            onPressed: () => cubit.add(const HomeDiscoveryExpandRadius()),
           ),
         ],
       ],

@@ -25,6 +25,25 @@ class ProfileRepositoryImpl implements ProfileRepository {
   }
 
   @override
+  Future<Result<UserProfile>> linkPhone({
+    required String phone,
+    required String countryCode,
+    String? firebaseIdToken,
+  }) async {
+    try {
+      await _remoteDataSource.linkPhone(
+        phone: phone,
+        countryCode: countryCode,
+        firebaseIdToken: firebaseIdToken,
+      );
+      final profile = await _remoteDataSource.getMe();
+      return Success(profile.toDomain());
+    } catch (error) {
+      return Failure(ErrorMapper.fromObject(error));
+    }
+  }
+
+  @override
   Future<Result<UserProfile>> updateMe({
     required String firstName,
     required String lastName,

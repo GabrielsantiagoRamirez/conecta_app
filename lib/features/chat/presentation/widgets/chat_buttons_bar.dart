@@ -12,6 +12,7 @@ class ChatButtonsBar extends StatelessWidget {
     this.businessId,
     this.businessName,
     this.familyKidMode = false,
+    this.familyThread = false,
     this.onActionCompleted,
     super.key,
   });
@@ -22,20 +23,50 @@ class ChatButtonsBar extends StatelessWidget {
   final int? businessId;
   final String? businessName;
   final bool familyKidMode;
+  final bool familyThread;
   final Future<void> Function()? onActionCompleted;
 
   @override
   Widget build(BuildContext context) {
     final visible = buttons.visibleOnMobile();
-    var effective = visible.isNotEmpty ? visible : _fallbackButtons();
+    var effective = visible.isNotEmpty
+        ? visible
+        : (familyKidMode || familyThread
+              ? _familyFallbackButtons()
+              : _fallbackButtons());
     if (familyKidMode) {
       effective = effective
           .where((b) => isKidAllowedFamilyChatAction(b.code))
           .toList();
+    } else if (familyThread) {
+      effective = effective.where((b) {
+        final code = b.code.replaceAll(RegExp(r'[\s_-]'), '').toLowerCase();
+        return code == 'payforme' ||
+            code == 'pagapormi' ||
+            code == 'requestapproval' ||
+            code == 'solicitaraprobacion' ||
+            code == 'approval';
+      }).toList();
     } else {
       effective = effective
           .where((b) => !isHomeDuplicateChatAction(b.code))
           .toList();
+    }
+
+    if (effective.isEmpty && (familyKidMode || familyThread)) {
+      effective = _familyFallbackButtons();
+      if (familyKidMode) {
+        effective = effective
+            .where((b) => isKidAllowedFamilyChatAction(b.code))
+            .toList();
+      } else {
+        effective = effective.where((b) {
+          final code = b.code.replaceAll(RegExp(r'[\s_-]'), '').toLowerCase();
+          return code == 'requestapproval' ||
+              code == 'solicitaraprobacion' ||
+              code == 'approval';
+        }).toList();
+      }
     }
 
     if (effective.isEmpty) {
@@ -61,6 +92,7 @@ class ChatButtonsBar extends StatelessWidget {
                         businessId: businessId,
                         businessName: businessName,
                         familyKidMode: familyKidMode,
+                        familyThread: familyThread,
                       );
                       await onActionCompleted?.call();
                     },
@@ -74,6 +106,24 @@ class ChatButtonsBar extends StatelessWidget {
       ),
     );
   }
+
+  List<ChatButton> _familyFallbackButtons() => const [
+    ChatButton(
+      code: 'payforme',
+      label: 'Solicitar pago',
+      visibility: ChatButtonVisibility.productionReady,
+    ),
+    ChatButton(
+      code: 'qr',
+      label: 'Comercio QR',
+      visibility: ChatButtonVisibility.productionReady,
+    ),
+    ChatButton(
+      code: 'requestapproval',
+      label: 'Autorizar',
+      visibility: ChatButtonVisibility.productionReady,
+    ),
+  ];
 
   List<ChatButton> _fallbackButtons() => const [
     ChatButton(

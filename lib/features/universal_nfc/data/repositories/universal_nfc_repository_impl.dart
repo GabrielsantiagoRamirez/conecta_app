@@ -49,6 +49,39 @@ class UniversalNfcRepositoryImpl implements UniversalNfcRepository {
   );
 
   @override
+  Future<Result<SavedPaymentMethod>> registerPaymentMethod({
+    required String type,
+    String? cardToken,
+    String? brand,
+    String? last4,
+    int? expiryMonth,
+    int? expiryYear,
+    String? holderName,
+    bool setAsDefault = true,
+    String? idempotencyKey,
+  }) => _guard(
+    () async => (await _remote.registerPaymentMethod(
+      type: type,
+      cardToken: cardToken,
+      brand: brand,
+      last4: last4,
+      expiryMonth: expiryMonth,
+      expiryYear: expiryYear,
+      holderName: holderName,
+      setAsDefault: setAsDefault,
+      idempotencyKey: idempotencyKey,
+    )).toDomain(),
+  );
+
+  @override
+  Future<Result<void>> setDefaultPaymentMethod(String methodId) =>
+      _guard(() => _remote.setDefaultPaymentMethod(methodId));
+
+  @override
+  Future<Result<void>> deletePaymentMethod(String methodId) =>
+      _guard(() => _remote.deletePaymentMethod(methodId));
+
+  @override
   Future<Result<UniversalNfcPayment>> createIntent({
     required double amount,
     required String currency,

@@ -35,9 +35,22 @@ class FinancialHistoryItem {
   final double? balanceBefore;
   final double? balanceAfter;
 
-  bool get isCredit =>
-      direction.toLowerCase().contains('credit') ||
-      direction.toLowerCase().contains('in');
+  bool get isCredit {
+    final d = direction.toLowerCase();
+    if (d.contains('debit') ||
+        d.contains('outgoing') ||
+        d.contains('requestedfromme')) {
+      return false;
+    }
+    if (d.contains('credit') || d.contains('incoming')) {
+      return true;
+    }
+    // Solicitudes de pago: quien las envía espera un ingreso.
+    if (source.toLowerCase().contains('payment_request')) {
+      return d.contains('sent');
+    }
+    return false;
+  }
 
   String get displayTitle => description.isNotEmpty ? description : type;
 

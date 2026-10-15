@@ -1,11 +1,9 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
@@ -14,147 +12,60 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../domain/models/ticket_models.dart';
 import '../../domain/repositories/tickets_repository.dart';
+import '../bloc/tickets_catalog_bloc.dart';
+import '../bloc/tickets_catalog_state.dart';
 
-class TicketsCatalogPage extends StatefulWidget {
+class TicketsCatalogPage extends StatelessWidget {
   const TicketsCatalogPage({super.key});
 
   @override
-  State<TicketsCatalogPage> createState() => _TicketsCatalogPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => TicketsCatalogBloc(
+        getIt<TicketsRepository>(),
+        location: getIt<LocationService>(),
+      )..add(const TicketsCatalogLoad()),
+      child: const _TicketsCatalogView(),
+    );
+  }
 }
 
-class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
-  TicketEventCategory? _category;
-  String? _country;
-  String? _city;
-  late Future<_CatalogData> _future;
+class _TicketsCatalogView extends StatefulWidget {
+  const _TicketsCatalogView();
 
   @override
-  void initState() {
-    super.initState();
-    _future = _load();
+  State<_TicketsCatalogView> createState() => _TicketsCatalogViewState();
+}
+
+class _TicketsCatalogViewState extends State<_TicketsCatalogView> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
-  Future<_CatalogData> _load() async {
-    final repo = getIt<TicketsRepository>();
-    double? lat;
-    double? lng;
-    try {
-      final location = await getIt<LocationService>().currentLocation();
-      lat = location.latitude;
-      lng = location.longitude;
-    } catch (_) {}
-
-    final pageResult = await repo.events(
-      category: _category?.apiValue,
-      city: _city,
-      country: _country,
-      page: 1,
-      pageSize: 40,
-      latitude: lat,
-      longitude: lng,
+  Future<void> _reload(BuildContext context) {
+    final bloc = context.read<TicketsCatalogBloc>();
+    final done = bloc.stream.firstWhere(
+      (state) =>
+          state.status == TicketsCatalogStatus.loaded ||
+          state.status == TicketsCatalogStatus.empty ||
+          state.status == TicketsCatalogStatus.failure,
     );
-    final highlightsResult = await repo.highlights();
-    final nearbyResult = lat != null && lng != null
-        ? await repo.nearby(lat: lat, lng: lng)
-        : null;
-    final recommendResult = await repo.recommend(lat: lat, lng: lng);
-
-    final errors = <String>[];
-    final page = pageResult.when(
-      success: (value) => value,
-      failure: (error) {
-        errors.add(UserErrorMessage.from(error));
-        return const TicketEventsPage(
-          page: 1,
-          pageSize: 40,
-          total: 0,
-          items: [],
-        );
-      },
+    bloc.add(
+      TicketsCatalogLoad(
+        category: bloc.state.category,
+        country: bloc.state.country,
+        city: bloc.state.city,
+      ),
     );
-    final highlights = highlightsResult.when(
-      success: (value) => value,
-      failure: (_) => const <TicketEventSummary>[],
-    );
-    final nearby =
-        nearbyResult?.when(
-          success: (value) => value,
-          failure: (_) => const <TicketEventSummary>[],
-        ) ??
-        const <TicketEventSummary>[];
-    final recommended = recommendResult.when(
-      success: (value) => value,
-      failure: (_) => const <TicketEventSummary>[],
-    );
-
-    if (errors.isNotEmpty &&
-        page.items.isEmpty &&
-        highlights.isEmpty &&
-        nearby.isEmpty) {
-      throw Exception(errors.first);
-    }
-
-    return _CatalogData(
-      events: _prepare(page.items, lat: lat, lng: lng),
-      highlights: _prepare(highlights, lat: lat, lng: lng),
-      nearby: _prepare(nearby, lat: lat, lng: lng),
-      recommended: _prepare(recommended, lat: lat, lng: lng),
-    );
+    return done;
   }
 
-  List<TicketEventSummary> _prepare(
-    List<TicketEventSummary> items, {
-    double? lat,
-    double? lng,
-  }) {
-    var filtered = items.where((event) {
-      if (_country != null &&
-          event.inferredCountryCode != null &&
-          event.inferredCountryCode != _country) {
-        return false;
-      }
-      if (_city != null &&
-          (event.city ?? '').toLowerCase() != _city!.toLowerCase()) {
-        return false;
-      }
-      return true;
-    }).toList();
-    filtered.sort((a, b) {
-      final da = _distanceKm(a, lat, lng);
-      final db = _distanceKm(b, lat, lng);
-      if (da == null && db == null) return 0;
-      if (da == null) return 1;
-      if (db == null) return -1;
-      return da.compareTo(db);
-    });
-    return filtered;
-  }
-
-  double? _distanceKm(TicketEventSummary event, double? lat, double? lng) {
-    if (event.distanceKm != null) return event.distanceKm;
-    if (lat == null ||
-        lng == null ||
-        event.latitude == null ||
-        event.longitude == null) {
-      return null;
-    }
-    const earth = 6371.0;
-    final dLat = _rad(event.latitude! - lat);
-    final dLng = _rad(event.longitude! - lng);
-    final a =
-        math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_rad(lat)) *
-            math.cos(_rad(event.latitude!)) *
-            math.sin(dLng / 2) *
-            math.sin(dLng / 2);
-    return earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
-  }
-
-  double _rad(double degrees) => degrees * math.pi / 180;
-
-  void _reload() => setState(() => _future = _load());
-
-  List<String> _citiesForCountry(String? country) {
+  List<String> _citiesForCountry(String? country, String? city) {
     final known = switch (country) {
       'CO' => const [
         'Bogotá',
@@ -171,243 +82,291 @@ class _TicketsCatalogPageState extends State<TicketsCatalogPage> {
       'AR' => const ['Buenos Aires', 'Córdoba', 'Rosario'],
       _ => const <String>[],
     };
-    if (_city != null && !known.contains(_city)) {
-      return [_city!, ...known];
-    }
+    if (city != null && !known.contains(city)) return [city, ...known];
     return known;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Tickets'),
-        actions: [
-          IconButton(
-            tooltip: 'Mis entradas',
-            onPressed: () => context.push('/tickets/wallet'),
-            icon: const Icon(Icons.confirmation_number_outlined),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: const Text('Todos'),
-                    selected: _category == null,
-                    onSelected: (_) {
-                      setState(() {
-                        _category = null;
-                        _future = _load();
-                      });
-                    },
-                  ),
+    return BlocBuilder<TicketsCatalogBloc, TicketsCatalogState>(
+      builder: (context, state) {
+        return Scaffold(
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.sm,
+              ),
+              child: TextField(
+                controller: _search,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  hintText: 'Nombre, CIERVO ID o @evento',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
                 ),
-                for (final category in TicketEventCategory.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(category.label),
-                      selected: _category == category,
-                      onSelected: (_) {
-                        setState(() {
-                          _category = category;
-                          _future = _load();
-                        });
-                      },
-                    ),
-                  ),
-              ],
+                onChanged: (value) => setState(() => _query = value),
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              0,
-              AppSpacing.md,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _country,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'País',
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Todos los países'),
-                      ),
-                      for (final code
-                          in CountryRegistration.paymentCountryCodes)
-                        DropdownMenuItem<String?>(
-                          value: code,
-                          child: Text(CountryRegistration.countryLabel(code)),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _country = value;
-                        _city = null;
-                        _future = _load();
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: _city,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Ciudad',
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('Todas las ciudades'),
-                      ),
-                      for (final city in _citiesForCountry(_country))
-                        DropdownMenuItem<String?>(
-                          value: city,
-                          child: Text(city),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _city = value;
-                        _future = _load();
-                      });
-                    },
-                  ),
-                ),
-              ],
-            ),
+          appBar: AppBar(
+            title: const Text('Tickets'),
+            actions: [
+              IconButton(
+                tooltip: 'Mis entradas',
+                onPressed: () => context.push('/tickets/wallet'),
+                icon: const Icon(Icons.confirmation_number_outlined),
+              ),
+            ],
           ),
-          Expanded(
-            child: FutureBuilder<_CatalogData>(
-              future: _future,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const CiervoLoadingState(itemCount: 5);
-                }
-                if (snapshot.hasError) {
-                  return CiervoErrorState(
-                    title: 'No pudimos cargar eventos',
-                    description: UserErrorMessage.from(snapshot.error!),
-                    onRetry: _reload,
-                  );
-                }
-                final data = snapshot.data!;
-                if (data.isEmpty) {
-                  return CiervoEmptyState(
-                    title: 'Sin eventos por ahora',
-                    description:
-                        'Prueba otra categoría o vuelve más tarde. Disponible en día, noche y 24h.',
-                    icon: Icons.confirmation_number_outlined,
-                    actionLabel: 'Reintentar',
-                    onAction: _reload,
-                  );
-                }
-                return RefreshIndicator(
-                  onRefresh: () async => _reload(),
-                  child: ListView(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    children: [
-                      if (data.nearby.isNotEmpty) ...[
-                        Text(
-                          'Cerca de ti',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        ...data.nearby.map((e) => _EventCard(event: e)),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
-                      if (data.highlights.isNotEmpty) ...[
-                        Text(
-                          'Destacados',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        SizedBox(
-                          height: 200,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: data.highlights.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: AppSpacing.sm),
-                            itemBuilder: (context, index) => SizedBox(
-                              width: 240,
-                              height: 200,
-                              child: _EventCard(
-                                event: data.highlights[index],
-                                compact: true,
+          body: Column(
+            children: [
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                  ),
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: FilterChip(
+                        label: const Text('Todos'),
+                        selected: state.category == null,
+                        onSelected: (_) =>
+                            context.read<TicketsCatalogBloc>().add(
+                              TicketsCatalogLoad(
+                                country: state.country,
+                                city: state.city,
                               ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
-                      if (data.recommended.isNotEmpty) ...[
-                        Text(
-                          'Para ti',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        ...data.recommended.map((e) => _EventCard(event: e)),
-                        const SizedBox(height: AppSpacing.lg),
-                      ],
-                      Text(
-                        _category == null
-                            ? 'Todos los eventos'
-                            : _category!.label,
-                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      ...data.events.map((e) => _EventCard(event: e)),
-                    ],
-                  ),
-                );
-              },
-            ),
+                    ),
+                    for (final category in TicketEventCategory.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: FilterChip(
+                          label: Text(category.label),
+                          selected: state.category == category,
+                          onSelected: (_) =>
+                              context.read<TicketsCatalogBloc>().add(
+                                TicketsCatalogLoad(
+                                  category: category,
+                                  country: state.country,
+                                  city: state.city,
+                                ),
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  0,
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        key: ValueKey('country-${state.country}'),
+                        initialValue: state.country,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'País',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Todos los países'),
+                          ),
+                          for (final code
+                              in CountryRegistration.paymentCountryCodes)
+                            DropdownMenuItem<String?>(
+                              value: code,
+                              child: Text(
+                                CountryRegistration.countryLabel(code),
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            context.read<TicketsCatalogBloc>().add(
+                              TicketsCatalogLoad(
+                                category: state.category,
+                                country: value,
+                              ),
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        key: ValueKey('city-${state.country}-${state.city}'),
+                        initialValue: state.city,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Ciudad',
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('Todas las ciudades'),
+                          ),
+                          for (final city in _citiesForCountry(
+                            state.country,
+                            state.city,
+                          ))
+                            DropdownMenuItem<String?>(
+                              value: city,
+                              child: Text(city),
+                            ),
+                        ],
+                        onChanged: (value) =>
+                            context.read<TicketsCatalogBloc>().add(
+                              TicketsCatalogLoad(
+                                category: state.category,
+                                country: state.country,
+                                city: value,
+                              ),
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _CatalogBody(
+                  state: state,
+                  onReload: _reload,
+                  query: _query,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-class _CatalogData {
-  const _CatalogData({
-    required this.events,
-    required this.highlights,
-    required this.nearby,
-    required this.recommended,
+class _CatalogBody extends StatelessWidget {
+  const _CatalogBody({
+    required this.state,
+    required this.onReload,
+    required this.query,
   });
 
-  final List<TicketEventSummary> events;
-  final List<TicketEventSummary> highlights;
-  final List<TicketEventSummary> nearby;
-  final List<TicketEventSummary> recommended;
+  final TicketsCatalogState state;
+  final Future<void> Function(BuildContext context) onReload;
+  final String query;
 
-  bool get isEmpty =>
-      events.isEmpty &&
-      highlights.isEmpty &&
-      nearby.isEmpty &&
-      recommended.isEmpty;
+  bool _matches(TicketEventSummary event) {
+    final raw = query.trim().toLowerCase();
+    if (raw.isEmpty) return true;
+    final needle = raw.startsWith('@') ? raw.substring(1) : raw;
+    return event.title.toLowerCase().contains(needle) ||
+        event.id.toLowerCase().contains(needle) ||
+        (event.city ?? '').toLowerCase().contains(needle) ||
+        (event.venue ?? '').toLowerCase().contains(needle);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (state.status) {
+      TicketsCatalogStatus.initial ||
+      TicketsCatalogStatus.loading => const CiervoLoadingState(itemCount: 5),
+      TicketsCatalogStatus.failure => CiervoErrorState(
+        title: 'No pudimos cargar eventos',
+        description: state.errorMessage ?? 'Intenta nuevamente.',
+        onRetry: () => onReload(context),
+      ),
+      TicketsCatalogStatus.empty => CiervoEmptyState(
+        title: 'Sin eventos por ahora',
+        description:
+            'Prueba otra categoría o vuelve más tarde. Disponible en día, noche y 24h.',
+        icon: Icons.confirmation_number_outlined,
+        actionLabel: 'Reintentar',
+        onAction: () => onReload(context),
+      ),
+      TicketsCatalogStatus.loaded => () {
+        final nearby = state.nearby.where(_matches).toList();
+        final highlights = state.highlights.where(_matches).toList();
+        final recommended = state.recommended.where(_matches).toList();
+        final events = state.events.where(_matches).toList();
+        if (nearby.isEmpty &&
+            highlights.isEmpty &&
+            recommended.isEmpty &&
+            events.isEmpty) {
+          return const CiervoEmptyState(
+            title: 'Sin coincidencias',
+            description: 'Prueba con el nombre, el CIERVO ID o @evento.',
+            icon: Icons.search_off,
+          );
+        }
+        return RefreshIndicator(
+          onRefresh: () => onReload(context),
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: [
+              if (nearby.isNotEmpty) ...[
+                Text(
+                  'Cerca de ti',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                ...nearby.map((event) => _EventCard(event: event)),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              if (highlights.isNotEmpty) ...[
+                Text(
+                  'Destacados',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                SizedBox(
+                  height: 200,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: highlights.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(width: AppSpacing.sm),
+                    itemBuilder: (context, index) => SizedBox(
+                      width: 240,
+                      height: 200,
+                      child: _EventCard(event: highlights[index], compact: true),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              if (recommended.isNotEmpty) ...[
+                Text('Para ti', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: AppSpacing.sm),
+                ...recommended.map((event) => _EventCard(event: event)),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              Text(
+                state.category == null
+                    ? 'Todos los eventos'
+                    : state.category!.label,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              ...events.map((event) => _EventCard(event: event)),
+            ],
+          ),
+        );
+      }(),
+    };
+  }
 }
 
 class _EventCard extends StatelessWidget {

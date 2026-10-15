@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -12,61 +12,66 @@ import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../media/presentation/authenticated_media_image.dart';
 import '../../domain/entities/marketplace_models.dart';
 import '../../domain/repositories/marketplace_repository.dart';
+import '../bloc/marketplace_store_bloc.dart';
 import '../widgets/marketplace_promo_card.dart';
 
-class MarketplaceStorePage extends StatefulWidget {
+class MarketplaceStorePage extends StatelessWidget {
   const MarketplaceStorePage({required this.storeId, super.key});
 
   final int storeId;
 
   @override
-  State<MarketplaceStorePage> createState() => _MarketplaceStorePageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          MarketplaceStoreBloc(getIt<MarketplaceRepository>())
+            ..add(MarketplaceStoreLoad(storeId)),
+      child: _MarketplaceStoreView(storeId: storeId),
+    );
+  }
 }
 
-class _MarketplaceStorePageState extends State<MarketplaceStorePage> {
-  final _repo = getIt<MarketplaceRepository>();
-  MarketplaceStore? _store;
-  String? _error;
-  bool _loading = true;
+class _MarketplaceStoreView extends StatelessWidget {
+  const _MarketplaceStoreView({required this.storeId});
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repo.storeProfile(widget.storeId);
-    result.when(
-      success: (store) => _store = store,
-      failure: (error) => _error = UserErrorMessage.from(error),
-    );
-    if (mounted) setState(() => _loading = false);
-  }
+  final int storeId;
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) {
-      return const Scaffold(
-        body: Center(child: CiervoLoadingState(itemCount: 3)),
-      );
-    }
-    if (_error != null || _store == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Comercio')),
-        body: CiervoErrorState(
-          title: 'No pudimos cargar el comercio',
-          description: _error ?? 'Intenta de nuevo.',
-          onRetry: _load,
-        ),
-      );
-    }
+    return BlocBuilder<MarketplaceStoreBloc, MarketplaceStoreState>(
+      builder: (context, state) {
+        if (state.status == MarketplaceStoreStatus.loading ||
+            state.status == MarketplaceStoreStatus.initial) {
+          return const Scaffold(
+            body: Center(child: CiervoLoadingState(itemCount: 3)),
+          );
+        }
+        final store = state.store;
+        if (state.status == MarketplaceStoreStatus.failure || store == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Comercio')),
+            body: CiervoErrorState(
+              title: 'No pudimos cargar el comercio',
+              description: state.errorMessage ?? 'Intenta de nuevo.',
+              onRetry: () => context.read<MarketplaceStoreBloc>().add(
+                MarketplaceStoreLoad(storeId),
+              ),
+            ),
+          );
+        }
+        return _StoreBody(store: store);
+      },
+    );
+  }
+}
 
-    final store = _store!;
+class _StoreBody extends StatelessWidget {
+  const _StoreBody({required this.store});
+
+  final MarketplaceStore store;
+
+  @override
+  Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final columns = width >= 700 ? 2 : 1;
 

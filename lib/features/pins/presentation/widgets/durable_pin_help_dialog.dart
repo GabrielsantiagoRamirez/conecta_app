@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/di/service_locator.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/theme/app_spacing.dart';
-import '../../data/durable_pin_service.dart';
+import '../bloc/pins_bloc.dart';
 
 /// Explicación del PIN semanal (primera vez o bajo demanda).
 Future<void> showDurablePinHelpDialog(
@@ -10,7 +11,7 @@ Future<void> showDurablePinHelpDialog(
   bool markSeen = false,
 }) async {
   if (markSeen) {
-    await getIt<DurablePinService>().markHelpSeen();
+    await context.read<PinsBloc>().run(PinsHelpSeen());
   }
   if (!context.mounted) return;
   await showDialog<void>(
@@ -49,8 +50,10 @@ Future<void> showDurablePinHelpDialog(
 }
 
 Future<void> maybeShowDurablePinHelpOnFirstView(BuildContext context) async {
-  final service = getIt<DurablePinService>();
-  if (await service.hasSeenHelp()) return;
+  final seen = await context.read<PinsBloc>().runFor<bool>(
+    PinsHelpStatusRequested(),
+  );
+  if (seen) return;
   if (!context.mounted) return;
   await showDurablePinHelpDialog(context, markSeen: true);
 }

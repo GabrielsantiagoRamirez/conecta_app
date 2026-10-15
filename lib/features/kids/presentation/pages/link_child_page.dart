@@ -7,8 +7,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/repositories/kids_repository.dart';
-import '../cubit/kids_cubit.dart';
-import '../cubit/kids_state.dart';
+import '../bloc/kids_bloc.dart';
+import '../bloc/kids_state.dart';
 
 class LinkChildPage extends StatelessWidget {
   const LinkChildPage({super.key});
@@ -16,7 +16,7 @@ class LinkChildPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => KidsCubit(getIt<KidsRepository>()),
+      create: (_) => KidsBloc(getIt<KidsRepository>()),
       child: const _LinkChildView(),
     );
   }
@@ -50,16 +50,18 @@ class _LinkChildViewState extends State<_LinkChildView> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    final ok = await context.read<KidsCubit>().linkChild(
-      kidsPublicId: _codeController.text.trim(),
-      relationshipType: _relationshipType,
+    final ok = await context.read<KidsBloc>().runFor<bool>(
+      KidsLinkChild(
+        kidsPublicId: _codeController.text.trim(),
+        relationshipType: _relationshipType,
+      ),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<KidsCubit, KidsState>(
+    return BlocBuilder<KidsBloc, KidsState>(
       builder: (context, state) {
         final loading = state.status == KidsStatus.actionLoading;
         return Scaffold(

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../core/di/service_locator.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/ciervo_id_qr.dart';
 import '../../core/utils/ciervo_share.dart';
-import '../../features/wallet/domain/repositories/wallet_repository.dart';
+import '../identity/ciervo_session_identity_bloc.dart';
 import 'ciervo_qr_view.dart';
 import 'ciervo_user_id_badge.dart';
 
@@ -66,12 +65,8 @@ Future<void> showCiervoIdQrDialog(
 }
 
 Future<void> showMyCiervoIdQrDialog(BuildContext context) async {
-  final identityResult = await getIt<WalletRepository>().myCiervoId();
+  final identity = await CiervoSessionIdentityBloc.resolveWalletIdentity();
   if (!context.mounted) return;
-  final identity = identityResult.when(
-    success: (value) => value,
-    failure: (_) => null,
-  );
   if (identity == null) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('No pudimos cargar tu CIERVO ID.')),

@@ -17,7 +17,7 @@ abstract final class AppComponentStyles {
           horizontal: AppSpacing.xl,
           vertical: AppSpacing.md,
         ),
-        shape: const StadiumBorder(),
+        shape: AppRadii.controlShape,
       );
 
   static ButtonStyle secondaryButton(ColorScheme colorScheme) =>
@@ -31,7 +31,7 @@ abstract final class AppComponentStyles {
           horizontal: AppSpacing.xl,
           vertical: AppSpacing.md,
         ),
-        shape: const StadiumBorder(),
+        shape: AppRadii.controlShape,
       );
 
   static ButtonStyle dangerButton(ColorScheme colorScheme) =>
@@ -45,7 +45,29 @@ abstract final class AppComponentStyles {
           horizontal: AppSpacing.xl,
           vertical: AppSpacing.md,
         ),
-        shape: const StadiumBorder(),
+        shape: AppRadii.controlShape,
+      );
+
+  static ButtonStyle outlinedButton(ColorScheme colorScheme) =>
+      OutlinedButton.styleFrom(
+        foregroundColor: colorScheme.primary,
+        textStyle: AppTextStyles.label,
+        minimumSize: const Size(0, 52),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xl,
+          vertical: AppSpacing.md,
+        ),
+        side: BorderSide(color: colorScheme.primary.withValues(alpha: 0.55)),
+        shape: AppRadii.controlShape,
+      );
+
+  static ButtonStyle filledButton(ColorScheme colorScheme) =>
+      FilledButton.styleFrom(
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
+        textStyle: AppTextStyles.label,
+        minimumSize: const Size(0, 52),
+        shape: AppRadii.controlShape,
       );
 
   static InputDecorationTheme inputDecorationTheme(
@@ -103,7 +125,7 @@ abstract final class AppComponentStyles {
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
         ),
-        shape: const StadiumBorder(),
+        shape: AppRadii.controlShape,
         side: BorderSide.none,
         brightness: isDark ? Brightness.dark : Brightness.light,
       );
@@ -114,7 +136,8 @@ abstract final class AppComponentStyles {
     scrolledUnderElevation: 0,
     backgroundColor: bg,
     foregroundColor: fg,
-    iconTheme: IconThemeData(color: fg),
+    iconTheme: const IconThemeData(color: AppColors.primary),
+    actionsIconTheme: IconThemeData(color: fg),
     titleTextStyle: AppTextStyles.title.copyWith(color: fg),
   );
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/theme/app_radii.dart';
 
@@ -10,6 +11,7 @@ class CiervoQrView extends StatelessWidget {
     required this.data,
     this.size = 220,
     this.padding = AppSpacing.md,
+    this.brandEyes = false,
     super.key,
   });
 
@@ -17,9 +19,17 @@ class CiervoQrView extends StatelessWidget {
   final double size;
   final double padding;
 
+  /// Marcadores en oro Ciervo (link de pago). Los módulos siguen negros.
+  final bool brandEyes;
+
   static const QrEyeStyle eyeStyle = QrEyeStyle(
     eyeShape: QrEyeShape.square,
     color: Colors.black,
+  );
+
+  static const QrEyeStyle brandEyeStyle = QrEyeStyle(
+    eyeShape: QrEyeShape.square,
+    color: AppColors.primary,
   );
 
   static const QrDataModuleStyle dataModuleStyle = QrDataModuleStyle(
@@ -40,7 +50,7 @@ class CiervoQrView extends StatelessWidget {
         version: QrVersions.auto,
         size: size,
         backgroundColor: Colors.white,
-        eyeStyle: eyeStyle,
+        eyeStyle: brandEyes ? brandEyeStyle : eyeStyle,
         dataModuleStyle: dataModuleStyle,
         gapless: true,
       ),

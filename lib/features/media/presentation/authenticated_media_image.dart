@@ -1,11 +1,11 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../core/di/service_locator.dart';
 import '../data/media_repository.dart';
+import 'bloc/media_image_bloc.dart';
 
-class AuthenticatedMediaImage extends StatefulWidget {
+class AuthenticatedMediaImage extends StatelessWidget {
   const AuthenticatedMediaImage({
     required this.mediaId,
     this.thumbnail = false,
@@ -24,56 +24,53 @@ class AuthenticatedMediaImage extends StatefulWidget {
   final Widget? errorWidget;
 
   @override
-  State<AuthenticatedMediaImage> createState() =>
-      _AuthenticatedMediaImageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      key: ValueKey('$mediaId-$thumbnail'),
+      create: (_) => MediaImageBloc(getIt<MediaRepository>())
+        ..add(MediaImageLoad(mediaId: mediaId, thumbnail: thumbnail)),
+      child: _AuthenticatedMediaImageView(
+        fit: fit,
+        width: width,
+        height: height,
+        errorWidget: errorWidget,
+      ),
+    );
+  }
 }
 
-class _AuthenticatedMediaImageState extends State<AuthenticatedMediaImage> {
-  late Future<Uint8List?> _bytes;
+class _AuthenticatedMediaImageView extends StatelessWidget {
+  const _AuthenticatedMediaImageView({
+    required this.fit,
+    this.width,
+    this.height,
+    this.errorWidget,
+  });
+
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  final Widget? errorWidget;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant AuthenticatedMediaImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.mediaId != widget.mediaId ||
-        oldWidget.thumbnail != widget.thumbnail) {
-      _load();
-    }
-  }
-
-  void _load() {
-    _bytes = getIt<MediaRepository>()
-        .download(widget.mediaId, thumbnail: widget.thumbnail)
-        .then(
-          (result) =>
-              result.when(success: (value) => value, failure: (_) => null),
-        );
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-    future: _bytes,
-    builder: (context, snapshot) {
-      final bytes = snapshot.data;
-      if (bytes != null && bytes.isNotEmpty) {
-        return Image.memory(
-          bytes,
-          width: widget.width,
-          height: widget.height,
-          fit: widget.fit,
-          gaplessPlayback: true,
-        );
-      }
-      if (snapshot.connectionState != ConnectionState.done) {
-        return SizedBox(
-          width: widget.width,
-          height: widget.height,
-          child: const DecoratedBox(
+  Widget build(BuildContext context) {
+    return BlocBuilder<MediaImageBloc, MediaImageState>(
+      builder: (context, state) {
+        final bytes = state.bytes;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            width: width,
+            height: height,
+            fit: fit,
+            gaplessPlayback: true,
+          );
+        }
+        if (state.loading) {
+          return SizedBox(
+            width: width,
+            height: height,
+            child: const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
@@ -90,12 +87,13 @@ class _AuthenticatedMediaImageState extends State<AuthenticatedMediaImage> {
           ),
         );
       }
-      return widget.errorWidget ??
+      return errorWidget ??
           SizedBox(
-            width: widget.width,
-            height: widget.height,
+            width: width,
+            height: height,
             child: const Icon(Icons.broken_image_outlined),
           );
-    },
-  );
+      },
+    );
+  }
 }

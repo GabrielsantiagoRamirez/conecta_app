@@ -3,7 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('acepta rutas internas y hosts Ciervo explícitos', () {
-    expect(NotificationDeepLinkParser.parse('/chat/123'), '/chat/123');
+    expect(NotificationDeepLinkParser.parse('/friends/requests/12'), '/friends/requests/12');
+    expect(NotificationDeepLinkParser.parse('/commercial-trial'), '/commercial-trial');
     expect(
       NotificationDeepLinkParser.parse('/promotions/5'),
       '/marketplace/promos/5',
@@ -34,12 +35,12 @@ void main() {
     expect(NotificationDeepLinkParser.parse('/unknown/123'), isNull);
   });
 
-  test('solo acepta etapas conocidas del onboarding MOVE Driver', () {
+  test('ignora deep links de movilidad /move', () {
     expect(
       NotificationDeepLinkParser.parse(
         'https://app.ciervo.club/app/move/driver/onboarding/status',
       ),
-      '/move/driver/onboarding/status',
+      isNull,
     );
     expect(
       NotificationDeepLinkParser.parse('/move/driver/onboarding/admin'),
@@ -49,5 +50,8 @@ void main() {
       NotificationDeepLinkParser.parse('/move/driver/onboarding/status/25'),
       isNull,
     );
+    expect(NotificationDeepLinkParser.parse('/move/driver'), isNull);
+    expect(NotificationDeepLinkParser.parse('/move/trips/458'), isNull);
+    expect(NotificationDeepLinkParser.parse('/tourism/8'), isNull);
   });
 }

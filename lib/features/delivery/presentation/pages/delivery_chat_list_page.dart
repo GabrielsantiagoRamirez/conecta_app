@@ -1,57 +1,55 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/delivery_chat_bloc.dart';
 import 'delivery_chat_page.dart';
 
-class DeliveryChatListPage extends StatefulWidget {
+class DeliveryChatListPage extends StatelessWidget {
   const DeliveryChatListPage({super.key});
+
   @override
-  State<DeliveryChatListPage> createState() => _DeliveryChatListPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) =>
+        DeliveryChatBloc(getIt<DeliveryRepository>())
+          ..add(DeliveryChatListStarted()),
+    child: const _DeliveryChatListView(),
+  );
 }
 
-class _DeliveryChatListPageState extends State<DeliveryChatListPage> {
-  List<Map<String, dynamic>> _items = const [];
-  bool _loading = true;
-  String? _error;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final result = await getIt<DeliveryRepository>().conversations();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
-        _loading = false;
-      }),
-      failure: (e) => setState(() {
-        _error = UserErrorMessage.from(e);
-        _loading = false;
-      }),
-    );
-  }
+class _DeliveryChatListView extends StatelessWidget {
+  const _DeliveryChatListView();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Chat de entregas')),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: _items.isEmpty
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Chat de entregas')),
+      body: BlocBuilder<DeliveryChatBloc, DeliveryChatState>(
+        builder: (context, state) {
+          if (state.showListSpinner) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return RefreshIndicator(
+            onRefresh: () {
+              final completer = Completer<void>();
+              context.read<DeliveryChatBloc>().add(
+                DeliveryChatListStarted(
+                  showLoading: false,
+                  completer: completer,
+                ),
+              );
+              return completer.future;
+            },
+            child: state.conversations.isEmpty
                 ? ListView(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     children: [
-                      if (_error != null) Text(_error!),
+                      if (state.errorMessage != null) Text(state.errorMessage!),
                       const CiervoEmptyState(
                         title: 'Sin conversaciones de entregas',
                         description: 'Los chats de pedidos apareceran aqui.',
@@ -60,14 +58,17 @@ class _DeliveryChatListPageState extends State<DeliveryChatListPage> {
                     ],
                   )
                 : ListView.builder(
-                    itemCount: _items.length,
+                    itemCount: state.conversations.length,
                     itemBuilder: (context, index) {
-                      final item = _items[index];
+                      final item = state.conversations[index];
                       final id =
                           '${item['id'] ?? item['conversationId'] ?? ''}';
                       final participants = item['participants'] is List
                           ? (item['participants'] as List)
-                                .map((e) => e is Map ? e['role'] : e)
+                                .map(
+                                  (entry) =>
+                                      entry is Map ? entry['role'] : entry,
+                                )
                                 .join(', ')
                           : 'Cliente, negocio y domiciliario';
                       return ListTile(
@@ -92,11 +93,17 @@ class _DeliveryChatListPageState extends State<DeliveryChatListPage> {
                               ),
                             ),
                           );
-                          _load();
+                          if (!context.mounted) return;
+                          context.read<DeliveryChatBloc>().add(
+                            DeliveryChatListStarted(showLoading: false),
+                          );
                         },
                       );
                     },
                   ),
-          ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }

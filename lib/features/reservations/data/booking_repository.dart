@@ -125,6 +125,47 @@ class BookingRepository {
     return _bookingFromJson(unwrapApiMap(response.data));
   });
 
+  Future<Result<List<BookingGuest>>> guests(int bookingId) => _guard(() async {
+    final response = await _client.dio.get<dynamic>(
+      '/api/bookings/$bookingId/guests',
+    );
+    return _guests(unwrapApiResponse(response.data));
+  });
+
+  Future<Result<List<BookingGuest>>> inviteGuests({
+    required int bookingId,
+    List<int> userIds = const [],
+    List<String> ciervoUserCodes = const [],
+  }) => _guard(() async {
+    final response = await _client.dio.post<dynamic>(
+      '/api/bookings/$bookingId/guests',
+      data: {
+        'userIds': userIds,
+        'ciervoUserCodes': ciervoUserCodes,
+      },
+    );
+    return _guests(unwrapApiResponse(response.data));
+  });
+
+  Future<Result<void>> respondGuest({
+    required int bookingId,
+    required bool accept,
+  }) => _guard(() async {
+    await _client.dio.post<dynamic>(
+      '/api/bookings/$bookingId/guests/respond',
+      data: {'accept': accept},
+    );
+  });
+
+  Future<Result<void>> removeGuest({
+    required int bookingId,
+    required String userId,
+  }) => _guard(() async {
+    await _client.dio.delete<dynamic>(
+      '/api/bookings/$bookingId/guests/$userId',
+    );
+  });
+
   Future<Result<T>> _guard<T>(Future<T> Function() action) async {
     try {
       return Success(await action());
@@ -186,6 +227,9 @@ Booking _bookingFromJson(Map<String, dynamic> json) => Booking(
         '${json['publicCode'] ?? json['confirmationCode'] ?? json['reference'] ?? ''}',
   ),
   conversationId: _name(json['conversationId'] ?? json['chatConversationId']),
+  role: _name(json['role']),
+  guestStatus: _name(json['guestStatus'] ?? json['inviteStatus']),
+  guests: _guests(json['guests']),
 );
 
 ReservableBusinessCatalogItem _reservableBusinessFromJson(
@@ -246,6 +290,30 @@ EventBookingOption _optionFromJson(Map<String, dynamic> json) =>
     );
 
 int _int(dynamic value) => value is int ? value : int.tryParse('$value') ?? 0;
+
+List<BookingGuest> _guests(dynamic raw) {
+  final list = raw is List
+      ? raw
+      : raw is Map
+      ? (raw['items'] ?? raw['guests'] ?? const [])
+      : const [];
+  if (list is! List) return const [];
+  return list
+      .whereType<Map>()
+      .map((item) {
+        final json = Map<String, dynamic>.from(item);
+        return BookingGuest(
+          userId: '${json['userId'] ?? json['id'] ?? ''}',
+          displayName:
+              '${json['displayName'] ?? json['fullName'] ?? json['name'] ?? 'Invitado'}',
+          photoUrl: json['photoUrl']?.toString(),
+          status: json['status']?.toString(),
+          ciervoUserCode: json['ciervoUserCode']?.toString(),
+        );
+      })
+      .where((guest) => guest.userId.isNotEmpty)
+      .toList();
+}
 
 int? _intOrNull(dynamic value) =>
     value is int ? value : int.tryParse('${value ?? ''}');

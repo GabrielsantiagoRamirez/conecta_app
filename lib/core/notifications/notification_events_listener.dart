@@ -9,7 +9,7 @@ import '../di/service_locator.dart';
 import '../session/auth_token_claims.dart';
 import '../session/session_manager.dart';
 import '../storage/secure_storage.dart';
-import '../../features/memberships/presentation/cubit/membership_cubit.dart';
+import '../../features/memberships/presentation/bloc/membership_bloc.dart';
 import 'notifications_sync.dart';
 
 /// Escucha SSE de `/api/v1/notifications/events` y dispara sync de inbox.
@@ -141,7 +141,7 @@ class NotificationEventsListener {
             final eventType =
                 '${notification['eventType'] ?? notification['type'] ?? notification['category'] ?? ''}';
             if (eventType.toLowerCase().startsWith('membership.')) {
-              unawaited(getIt<MembershipCubit>().loadFresh());
+              getIt<MembershipBloc>().add(MembershipLoadFresh());
             }
           }
         }

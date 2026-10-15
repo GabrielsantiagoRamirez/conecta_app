@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_chip_tag.dart';
 import '../../data/product_categories_repository.dart';
 import '../../domain/entities/product_category.dart';
+import '../bloc/product_subcategory_bloc.dart';
 
-class ProductSubcategoryFilters extends StatefulWidget {
+class ProductSubcategoryFilters extends StatelessWidget {
   const ProductSubcategoryFilters({
     required this.businessCategoryId,
     this.onSelected,
@@ -17,46 +19,53 @@ class ProductSubcategoryFilters extends StatefulWidget {
   final ValueChanged<ProductCategory?>? onSelected;
 
   @override
-  State<ProductSubcategoryFilters> createState() =>
-      _ProductSubcategoryFiltersState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => ProductSubcategoryBloc(getIt<ProductCategoriesRepository>())
+        ..add(ProductSubcategoryLoad(businessCategoryId)),
+      child: _ProductSubcategoryFiltersView(
+        businessCategoryId: businessCategoryId,
+        onSelected: onSelected,
+      ),
+    );
+  }
 }
 
-class _ProductSubcategoryFiltersState extends State<ProductSubcategoryFilters> {
-  late Future<List<ProductCategory>> _categories;
+class _ProductSubcategoryFiltersView extends StatefulWidget {
+  const _ProductSubcategoryFiltersView({
+    required this.businessCategoryId,
+    required this.onSelected,
+  });
+
+  final int businessCategoryId;
+  final ValueChanged<ProductCategory?>? onSelected;
+
+  @override
+  State<_ProductSubcategoryFiltersView> createState() =>
+      _ProductSubcategoryFiltersViewState();
+}
+
+class _ProductSubcategoryFiltersViewState
+    extends State<_ProductSubcategoryFiltersView> {
   ProductCategory? _selected;
 
   @override
-  void initState() {
-    super.initState();
-    _categories = _load();
-  }
-
-  @override
-  void didUpdateWidget(covariant ProductSubcategoryFilters oldWidget) {
+  void didUpdateWidget(covariant _ProductSubcategoryFiltersView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.businessCategoryId != widget.businessCategoryId) {
       _selected = null;
-      _categories = _load();
+      context.read<ProductSubcategoryBloc>().add(
+        ProductSubcategoryLoad(widget.businessCategoryId),
+      );
     }
-  }
-
-  Future<List<ProductCategory>> _load() async {
-    final result = await getIt<ProductCategoriesRepository>()
-        .byBusinessCategory(widget.businessCategoryId);
-    return result.when(
-      success: (categories) => categories,
-      failure: (_) => const [],
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<ProductCategory>>(
-      future: _categories,
-      builder: (context, snapshot) {
-        final categories = snapshot.data ?? const <ProductCategory>[];
-        if (snapshot.connectionState != ConnectionState.done ||
-            categories.isEmpty) {
+    return BlocBuilder<ProductSubcategoryBloc, ProductSubcategoryState>(
+      builder: (context, state) {
+        final categories = state.categories;
+        if (state.loading || categories.isEmpty) {
           return const SizedBox.shrink();
         }
 

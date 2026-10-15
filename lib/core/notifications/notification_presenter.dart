@@ -55,7 +55,6 @@ abstract final class NotificationPresenter {
       if (payload != null && payload.isNotEmpty) {
         try {
           final data = jsonDecode(payload) as Map<String, dynamic>;
-          // Diferir hasta que haya listener (navigator bound).
           Future<void>.delayed(const Duration(milliseconds: 400), () {
             onNotificationTap?.call(data);
           });
@@ -63,14 +62,18 @@ abstract final class NotificationPresenter {
       }
     }
 
-    final androidPlugin = _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >();
-    if (androidPlugin != null) {
-      for (final channel in CiervoNotificationChannels.androidChannels()) {
-        await androidPlugin.createNotificationChannel(channel);
+    try {
+      final androidPlugin = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      if (androidPlugin != null) {
+        for (final channel in CiervoNotificationChannels.androidChannels()) {
+          await androidPlugin.createNotificationChannel(channel);
+        }
       }
+    } catch (error) {
+      debugPrint('[notify] canales: $error');
     }
 
     _initialized = true;
@@ -153,8 +156,21 @@ abstract final class NotificationPresenter {
     final displayBody = body ?? 'Tienes una nueva actualización.';
 
     final category = data['category']?.toString() ?? data['type']?.toString();
-    final channelId = CiervoNotificationChannels.channelForCategory(category);
+    final exclusive = CiervoNotificationChannels.usesExclusiveSound(
+      sound: data['sound']?.toString(),
+      exclusiveSoundFlag: data['exclusiveSound']?.toString(),
+    );
+    final channelId = CiervoNotificationChannels.resolveAndroidChannelId(
+      androidChannelId: data['androidChannelId']?.toString(),
+      category: category,
+      type: data['type']?.toString(),
+      exclusive: exclusive,
+    );
     final channelName = CiervoNotificationChannels.labelForChannel(channelId);
+    final androidSound = CiervoNotificationChannels.soundForChannel(
+      channelId: channelId,
+      exclusive: exclusive,
+    );
     final groupKey = 'ciervo_group_$channelId';
     final summaryId = groupKey.hashCode & 0x7fffffff;
 
@@ -194,7 +210,7 @@ abstract final class NotificationPresenter {
             channelName,
             channelDescription:
                 CiervoNotificationChannels.descriptionForChannel(channelId),
-            icon: '@drawable/ic_stat_ciervo',
+            icon: '@drawable/ic_ciervo_notification',
             color: const Color(CiervoNotificationChannels.brandColor),
             importance: Importance.high,
             priority: Priority.high,
@@ -204,11 +220,13 @@ abstract final class NotificationPresenter {
             groupKey: groupKey,
             playSound: true,
             enableVibration: true,
+            sound: androidSound,
           ),
-          iOS: const DarwinNotificationDetails(
+          iOS: DarwinNotificationDetails(
             presentAlert: true,
             presentBadge: true,
             presentSound: true,
+            sound: exclusive ? 'ciervo.caf' : null,
             threadIdentifier: 'ciervo',
           ),
         ),
@@ -226,7 +244,7 @@ abstract final class NotificationPresenter {
             channelName,
             channelDescription:
                 CiervoNotificationChannels.descriptionForChannel(channelId),
-            icon: '@drawable/ic_stat_ciervo',
+            icon: '@drawable/ic_ciervo_notification',
             color: const Color(CiervoNotificationChannels.brandColor),
             importance: Importance.high,
             priority: Priority.high,
@@ -275,19 +293,27 @@ abstract final class NotificationPresenter {
 
   static Map<String, dynamic> _safePayload(Map<String, dynamic> data) {
     const allowedKeys = {
+      'notificationId',
       'type',
       'category',
+      'inboxGroup',
       'deepLink',
+      'actionLabel',
       'resourceId',
+      'resourceType',
       'publicId',
       'conversationId',
       'chatConversationId',
-      'tripId',
       'orderId',
       'bonusId',
       'previewText',
       'senderName',
       'messageType',
+      'sound',
+      'exclusiveSound',
+      'androidChannelId',
+      'module',
+      'app',
     };
     return <String, dynamic>{
       for (final entry in data.entries)

@@ -160,6 +160,10 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
     double? longitude,
     String? notes,
     String? childProfileId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    bool notifyRecipient = true,
+    bool useRecipientDefaultAddress = false,
     bool legacyDeliveryContract = false,
   }) => _guard(() async {
     final isDelivery =
@@ -179,6 +183,12 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
         if (childProfileId != null && childProfileId.trim().isNotEmpty)
           'childProfileId': int.tryParse(childProfileId) ?? childProfileId,
+        if (recipientUserId != null) 'recipientUserId': recipientUserId,
+        if (recipientCiervoUserCode != null &&
+            recipientCiervoUserCode.trim().isNotEmpty)
+          'recipientCiervoUserCode': recipientCiervoUserCode.trim(),
+        'notifyRecipient': notifyRecipient,
+        'useRecipientDefaultAddress': useRecipientDefaultAddress,
       },
     );
     return _order(unwrapApiMap(response.data));
@@ -510,6 +520,16 @@ class DeliveryRepositoryImpl implements DeliveryRepository {
       deliveryPin: (delivery['deliveryPin'] ?? json['deliveryPin'])?.toString(),
       pickupPin: (delivery['pickupPin'] ?? json['pickupPin'])?.toString(),
       pickupCode: json['pickupCode']?.toString(),
+      recipientUserId: (json['recipientUserId'] ?? json['recipient']?['userId'])
+          ?.toString(),
+      recipientDisplayName:
+          (json['recipientDisplayName'] ?? json['recipient']?['displayName'])
+              ?.toString(),
+      recipientCiervoUserCode:
+          (json['recipientCiervoUserCode'] ??
+                  json['recipient']?['ciervoUserCode'])
+              ?.toString(),
+      isGift: json['isGift'] == true,
       fulfillmentType: OrderFulfillmentType.tryParse(
         json['fulfillmentType']?.toString(),
       ),

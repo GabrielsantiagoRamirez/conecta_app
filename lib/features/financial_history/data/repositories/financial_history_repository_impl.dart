@@ -9,9 +9,17 @@ class FinancialHistoryRepositoryImpl implements FinancialHistoryRepository {
   final FinancialHistoryRemoteDataSource _remoteDataSource;
 
   @override
-  Future<Result<List<FinancialHistoryItem>>> history() async {
+  Future<Result<List<FinancialHistoryItem>>> history({
+    DateTime? from,
+    DateTime? to,
+    int? cardId,
+  }) async {
     try {
-      final items = await _remoteDataSource.history();
+      final items = await _remoteDataSource.history(
+        from: from,
+        to: to,
+        cardId: cardId,
+      );
       return Success(items.map((item) => item.toDomain()).toList());
     } catch (error) {
       return Failure(ErrorMapper.fromObject(error));

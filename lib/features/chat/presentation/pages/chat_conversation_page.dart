@@ -1,24 +1,25 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
-import '../../../../core/utils/display_labels.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/image_upload_validator.dart';
-import '../../../../shared/widgets/chat_location_card.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
-import '../../../media/presentation/authenticated_media_image.dart';
 import '../widgets/chat_button_handler.dart';
 import '../widgets/chat_buttons_bar.dart';
 import '../widgets/chat_forward_sheet.dart';
-import '../widgets/chat_message_image.dart';
+import '../widgets/chat_message_body.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../domain/repositories/chat_repository.dart';
-import '../cubit/chat_cubit.dart';
+import '../bloc/chat_bloc.dart';
+import '../bloc/chat_event.dart';
 import '../cubit/chat_state.dart';
 import '../../../safety/data/models/safety_models.dart';
 import '../../../safety/presentation/widgets/safety_sheets.dart';
@@ -34,7 +35,8 @@ class ChatConversationPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => BlocProvider(
-    create: (_) => ChatCubit(getIt<ChatRepository>())..open(conversationId),
+    create: (_) =>
+        ChatBloc(getIt<ChatRepository>())..add(ChatOpen(conversationId)),
     child: _ConversationView(title: title, conversationId: conversationId),
   );
 }
@@ -49,14 +51,21 @@ class _ConversationView extends StatefulWidget {
 
 class _ConversationViewState extends State<_ConversationView> {
   final _controller = TextEditingController();
+  final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
+  final _recorder = AudioRecorder();
+  ChatMessage? _replyTo;
+  bool _recording = false;
+  DateTime? _voiceStartedAt;
+  int _seenNoticeSeq = 0;
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(() {
+      if (_composerFocus.hasFocus) return;
       if (_scrollController.position.pixels >=
           _scrollController.position.maxScrollExtent - 160) {
-        context.read<ChatCubit>().loadMore();
+        context.read<ChatBloc>().add(const ChatLoadMore());
       }
     });
   }
@@ -64,23 +73,50 @@ class _ConversationViewState extends State<_ConversationView> {
   @override
   void dispose() {
     _controller.dispose();
+    _composerFocus.dispose();
     _scrollController.dispose();
+    _recorder.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => BlocConsumer<ChatCubit, ChatState>(
+  Widget build(BuildContext context) => BlocConsumer<ChatBloc, ChatState>(
+    listenWhen: (previous, next) =>
+        previous.errorMessage != next.errorMessage ||
+        previous.safetyWarning != next.safetyWarning ||
+        previous.noticeSeq != next.noticeSeq,
     listener: (context, state) {
+      final notice = state.notice;
+      if (notice != null &&
+          notice.isNotEmpty &&
+          state.noticeSeq != _seenNoticeSeq) {
+        _seenNoticeSeq = state.noticeSeq;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      }
       if (state.errorMessage != null) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
+      }
+      if (state.safetyWarning != null && state.safetyWarning!.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(state.safetyWarning!)),
+        );
+        context.read<ChatBloc>().add(const ChatClearSafetyWarning());
       }
     },
     builder: (context, state) => Scaffold(
       appBar: AppBar(
         title: Text(state.conversation?.title ?? widget.title ?? 'Chat'),
         actions: [
+          if (state.conversation?.canReport == true)
+            IconButton(
+              tooltip: 'Reportar problema',
+              icon: const Icon(Icons.flag_outlined),
+              onPressed: () => _reportConversation(context),
+            ),
           if (state.conversation?.isDirect == true ||
               state.conversation?.businessId != null)
             IconButton(
@@ -122,6 +158,29 @@ class _ConversationViewState extends State<_ConversationView> {
             )
           : Column(
               children: [
+                if (state.peerSecurityMessage != null &&
+                    state.peerSecurityMessage!.trim().isNotEmpty)
+                  Material(
+                    color: Theme.of(context).colorScheme.tertiaryContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.sm),
+                      child: Text(
+                        state.peerSecurityMessage!,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                if (state.conversation?.canSend == false)
+                  Material(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: const Padding(
+                      padding: EdgeInsets.all(AppSpacing.sm),
+                      child: Text(
+                        'Esta conversación es de solo lectura. Puedes consultar el historial y reportar un problema.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: ListView.builder(
                     controller: _scrollController,
@@ -134,23 +193,17 @@ class _ConversationViewState extends State<_ConversationView> {
                         return const Center(child: CircularProgressIndicator());
                       }
                       final message = state.messages[index];
-                      return GestureDetector(
-                        onLongPress: () {
-                          if (!message.isMine) {
-                            showReportSheet(
-                              context,
-                              targetType: ReportTargetType.chatMessage,
-                              targetId: message.id,
-                              subjectLabel: 'mensaje',
-                            );
-                            return;
+                      ChatMessage? replied;
+                      if (message.replyToMessageId != null) {
+                        for (final item in state.messages) {
+                          if (item.id == message.replyToMessageId) {
+                            replied = item;
+                            break;
                           }
-                          showChatForwardSheet(
-                            context,
-                            message: message,
-                            sourceConversationId: widget.conversationId,
-                          );
-                        },
+                        }
+                      }
+                      return GestureDetector(
+                        onLongPress: () => _onLongPress(context, message),
                         child: Align(
                           alignment: message.isMine
                               ? Alignment.centerRight
@@ -177,7 +230,10 @@ class _ConversationViewState extends State<_ConversationView> {
                                 ? _BookingReceiptCard(
                                     receipt: message.bookingReceipt!,
                                   )
-                                : _MessageContent(message: message),
+                                : ChatMessageBody(
+                                    message: message,
+                                    repliedMessage: replied,
+                                  ),
                           ),
                         ),
                       );
@@ -185,12 +241,7 @@ class _ConversationViewState extends State<_ConversationView> {
                   ),
                 ),
                 if (state.conversation?.canSend == false)
-                  const Padding(
-                    padding: EdgeInsets.all(AppSpacing.md),
-                    child: Text(
-                      'Esta conversacion esta cerrada y no acepta mensajes.',
-                    ),
-                  )
+                  const SizedBox.shrink()
                 else
                   Column(
                     mainAxisSize: MainAxisSize.min,
@@ -206,45 +257,74 @@ class _ConversationViewState extends State<_ConversationView> {
                         top: false,
                         child: Padding(
                           padding: const EdgeInsets.all(AppSpacing.sm),
-                          child: Row(
+                          child: Column(
                             children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _controller,
-                                  enabled: !state.isSending,
-                                  textInputAction: TextInputAction.send,
-                                  onSubmitted: (_) => _send(context),
-                                  decoration: const InputDecoration(
-                                    hintText: 'Escribe un mensaje',
+                              if (_replyTo != null)
+                                ListTile(
+                                  dense: true,
+                                  title: const Text('Respondiendo'),
+                                  subtitle: Text(
+                                    _replyTo!.body.isEmpty
+                                        ? _replyTo!.messageType
+                                        : _replyTo!.body,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  trailing: IconButton(
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () =>
+                                        setState(() => _replyTo = null),
                                   ),
                                 ),
-                              ),
-                              IconButton(
-                                tooltip: 'Compartir ubicacion',
-                                onPressed: state.isSending
-                                    ? null
-                                    : () => _shareLocation(context),
-                                icon: const Icon(Icons.location_on_outlined),
-                              ),
-                              IconButton(
-                                tooltip: 'Enviar foto o video',
-                                onPressed: state.isSending
-                                    ? null
-                                    : () => _pickAndSendMedia(context),
-                                icon: const Icon(Icons.perm_media_outlined),
-                              ),
-                              IconButton(
-                                onPressed: state.isSending
-                                    ? null
-                                    : () => _send(context),
-                                icon: state.isSending
-                                    ? const SizedBox.square(
-                                        dimension: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.send_rounded),
+                              Row(
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Adjuntar',
+                                    onPressed: state.isSending
+                                        ? null
+                                        : () => _showAttachSheet(context),
+                                    icon: const Icon(Icons.add_circle_outline),
+                                  ),
+                                  Expanded(
+                                    child: TextField(
+                                      controller: _controller,
+                                      focusNode: _composerFocus,
+                                      enabled: !state.isSending,
+                                      textInputAction: TextInputAction.send,
+                                      onSubmitted: (_) => _send(context),
+                                      decoration: const InputDecoration(
+                                        hintText: 'Escribe un mensaje',
+                                      ),
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onLongPressStart: state.isSending
+                                        ? null
+                                        : (_) => _startVoice(),
+                                    onLongPressEnd: (_) => _stopVoice(context),
+                                    child: Icon(
+                                      _recording
+                                          ? Icons.mic
+                                          : Icons.mic_none_outlined,
+                                      color: _recording
+                                          ? Theme.of(context).colorScheme.primary
+                                          : null,
+                                    ),
+                                  ),
+                                  IconButton.filled(
+                                    onPressed: state.isSending
+                                        ? null
+                                        : () => _send(context),
+                                    icon: state.isSending
+                                        ? const SizedBox.square(
+                                            dimension: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.send_rounded),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -258,179 +338,298 @@ class _ConversationViewState extends State<_ConversationView> {
   );
 
   Future<void> _send(BuildContext context) async {
-    final sent = await context.read<ChatCubit>().send(_controller.text);
-    if (sent) _controller.clear();
-  }
-
-  Future<void> _pickAndSendMedia(BuildContext context) async {
-    final media = await ImagePicker().pickMedia();
-    if (media == null || !context.mounted) return;
-    final validationError = ImageUploadValidator.validate(
-      path: media.path,
-      fileName: media.name,
-      allowVideo: true,
-    );
-    if (validationError != null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(validationError)));
+    final text = _controller.text;
+    final bloc = context.read<ChatBloc>();
+    final replyId = _replyTo?.id;
+    if (bloc.state.conversation == null ||
+        text.trim().isEmpty ||
+        bloc.state.isSending) {
       return;
     }
-    context.read<ChatCubit>().sendMedia(media.path, media.name);
-  }
-
-  Future<void> _shareLocation(BuildContext context) async {
-    try {
-      final location = await getIt<LocationService>().currentLocation();
-      if (!context.mounted) return;
-      await context.read<ChatCubit>().sendLocation(
-        latitude: location.latitude,
-        longitude: location.longitude,
-      );
-    } catch (_) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No pudimos obtener tu ubicacion.')),
-      );
+    final before = bloc.state.messages.length;
+    final settled = bloc.stream.firstWhere(
+      (state) =>
+          !state.isSending &&
+          (state.messages.length > before || state.errorMessage != null),
+    );
+    bloc.add(ChatSend(text, replyToMessageId: replyId));
+    final next = await settled;
+    if (!mounted) return;
+    if (next.messages.length > before && next.errorMessage == null) {
+      _controller.clear();
+      setState(() => _replyTo = null);
     }
   }
-}
 
-class _MessageContent extends StatelessWidget {
-  const _MessageContent({required this.message});
-
-  final ChatMessage message;
-
-  @override
-  Widget build(BuildContext context) {
-    if (message.moviePayload != null) {
-      return _MovieShareCard(payload: message.moviePayload!);
-    }
-    if (message.sharePayload != null) {
-      return _ShareCard(payload: message.sharePayload!);
-    }
-    if (message.paymentPayload != null) {
-      return _PaymentCard(payload: message.paymentPayload!);
-    }
-    if (message.giftPayload != null) {
-      return _GiftCard(payload: message.giftPayload!);
-    }
-    if (message.locationPayload != null) {
-      return ChatLocationCard(payload: message.locationPayload!);
-    }
-    if (message.isVideoMessage) {
-      return _ChatVideoTile(message: message);
-    }
-    if (message.isImageMessage) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ChatMessageImage(message: message),
-          if (message.body.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(message.body),
-          ],
-        ],
-      );
-    }
-    final attachment = message.attachmentUrl;
-    if (attachment == null || attachment.isEmpty) return Text(message.body);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (attachment.startsWith('http'))
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.network(
-              attachment,
-              width: 220,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  const Icon(Icons.broken_image_outlined),
-            ),
-          )
-        else
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: AuthenticatedMediaImage(
-              mediaId: attachment,
-              thumbnail: true,
-              width: 220,
-              height: 160,
-              errorWidget: const SizedBox(
-                width: 220,
-                height: 120,
-                child: Center(child: Icon(Icons.attach_file)),
+  Future<void> _onLongPress(BuildContext context, ChatMessage message) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Wrap(
+                spacing: 12,
+                children: [
+                  for (final emoji in chatReactionEmojis)
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.pop(sheetContext);
+                        context.read<ChatBloc>().add(
+                          ChatToggleReaction(message.id, emoji),
+                        );
+                      },
+                      child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                    ),
+                ],
               ),
             ),
-          ),
-        if (message.body.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Text(message.body),
-        ],
-      ],
+            ListTile(
+              leading: const Icon(Icons.reply),
+              title: const Text('Responder'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                setState(() => _replyTo = message);
+              },
+            ),
+            if (message.isMine)
+              ListTile(
+                leading: const Icon(Icons.forward),
+                title: const Text('Reenviar'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showChatForwardSheet(
+                    context,
+                    message: message,
+                    sourceConversationId: widget.conversationId,
+                  );
+                },
+              )
+            else
+              ListTile(
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Reportar'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showReportSheet(
+                    context,
+                    targetType: ReportTargetType.chatMessage,
+                    targetId: message.id,
+                    subjectLabel: 'mensaje',
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
-}
 
-class _MovieShareCard extends StatelessWidget {
-  const _MovieShareCard({required this.payload});
-
-  final ChatMoviePayload payload;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    borderRadius: BorderRadius.circular(12),
-    onTap: payload.movieId.isEmpty
-        ? null
-        : () => context.push(
-            payload.requestId?.isNotEmpty == true
-                ? '/movie-requests/${payload.requestId}'
-                : '/movies/${payload.movieId}/showtimes',
-          ),
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (payload.imageUrl?.startsWith('http') == true)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                payload.imageUrl!,
-                width: 56,
-                height: 80,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    const Icon(Icons.movie_outlined, size: 44),
-              ),
-            )
-          else
-            const Icon(Icons.movie_outlined, size: 44),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  payload.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (payload.minimumAge != null)
-                  Text('Edad mínima: ${payload.minimumAge} años'),
-                const SizedBox(height: AppSpacing.xs),
-                const Text('Ver funciones y disponibilidad'),
-              ],
+  Future<void> _showAttachSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('Galería'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _pickAndSendMedia(context, ImageSource.gallery);
+              },
             ),
-          ),
-          const Icon(Icons.chevron_right),
-        ],
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Cámara'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _pickAndSendMedia(context, ImageSource.camera);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: const Text('Video'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _pickVideo(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: const Text('Documento'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _pickFile(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: const Text('Ubicación'),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _shareLocation(context);
+              },
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
+
+  Future<void> _pickAndSendMedia(
+    BuildContext context, [
+    ImageSource source = ImageSource.gallery,
+  ]) async {
+    final media = source == ImageSource.camera
+        ? await ImagePicker().pickImage(source: source, imageQuality: 90)
+        : await ImagePicker().pickMedia();
+    if (media == null || !context.mounted) return;
+    await _sendPicked(
+      context,
+      path: media.path,
+      name: media.name,
+      type: ImageUploadValidator.isVideo(path: media.path, fileName: media.name)
+          ? 'Video'
+          : 'Image',
+    );
+  }
+
+  Future<void> _pickVideo(BuildContext context) async {
+    final media = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    if (media == null || !context.mounted) return;
+    await _sendPicked(
+      context,
+      path: media.path,
+      name: media.name,
+      type: 'Video',
+    );
+  }
+
+  Future<void> _pickFile(BuildContext context) async {
+    final result = await FilePicker.platform.pickFiles();
+    final file = result?.files.single;
+    if (file?.path == null || !context.mounted) return;
+    await _sendPicked(
+      context,
+      path: file!.path!,
+      name: file.name,
+      type: 'File',
+    );
+  }
+
+  Future<void> _sendPicked(
+    BuildContext context, {
+    required String path,
+    required String name,
+    required String type,
+    int? durationSeconds,
+  }) async {
+    if (type == 'File') {
+      final size = File(path).lengthSync();
+      if (size > ImageUploadValidator.maxVideoBytes) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('El archivo supera los 25 MB.')),
+        );
+        return;
+      }
+    } else {
+      final validationError = ImageUploadValidator.validate(
+        path: path,
+        fileName: name,
+        allowVideo: true,
+      );
+      if (validationError != null) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(validationError)));
+        return;
+      }
+    }
+    final bloc = context.read<ChatBloc>();
+    if (bloc.state.conversation == null || bloc.state.isSending) return;
+    final settled = bloc.stream.firstWhere((state) => !state.isSending);
+    bloc.add(
+      ChatSendMedia(
+        path,
+        name,
+        type: type,
+        durationSeconds: durationSeconds,
+        replyToMessageId: _replyTo?.id,
+      ),
+    );
+    await settled;
+    if (mounted) setState(() => _replyTo = null);
+  }
+
+  Future<void> _startVoice() async {
+    final granted = await Permission.microphone.request();
+    if (!granted.isGranted) return;
+    final dir = await getTemporaryDirectory();
+    final path =
+        '${dir.path}/ciervo-voice-${DateTime.now().millisecondsSinceEpoch}.m4a';
+    await _recorder.start(
+      const RecordConfig(encoder: AudioEncoder.aacLc),
+      path: path,
+    );
+    _voiceStartedAt = DateTime.now();
+    if (mounted) setState(() => _recording = true);
+  }
+
+  Future<void> _stopVoice(BuildContext context) async {
+    if (!_recording) return;
+    final started = _voiceStartedAt;
+    final path = await _recorder.stop();
+    _voiceStartedAt = null;
+    if (mounted) setState(() => _recording = false);
+    if (path == null || !context.mounted) return;
+    final file = File(path);
+    if (!file.existsSync()) return;
+    final seconds = started == null
+        ? null
+        : DateTime.now().difference(started).inSeconds.clamp(1, 600);
+    await _sendPicked(
+      context,
+      path: path,
+      name: file.uri.pathSegments.last,
+      type: 'Voice',
+      durationSeconds: seconds,
+    );
+  }
+
+  Future<void> _reportConversation(BuildContext context) async {
+    final reason = await showModalBottomSheet<ReportReason>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(title: Text('Reportar problema')),
+            for (final item in ReportReason.values)
+              ListTile(
+                title: Text(item.label),
+                onTap: () => Navigator.pop(context, item),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (reason == null || !context.mounted) return;
+    context.read<ChatBloc>().add(
+      ChatReport(
+        conversationId: widget.conversationId,
+        reason: reason.apiValue,
+      ),
+    );
+  }
+
+  void _shareLocation(BuildContext context) {
+    context.read<ChatBloc>().add(const ChatShareCurrentLocation());
+  }
 }
 
 class _BookingReceiptCard extends StatelessWidget {
@@ -479,112 +678,3 @@ class _BookingReceiptCard extends StatelessWidget {
   );
 }
 
-class _ShareCard extends StatelessWidget {
-  const _ShareCard({required this.payload});
-  final ChatSharePayload payload;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Row(
-        children: [
-          const Icon(Icons.share_outlined, size: 20),
-          const SizedBox(width: 8),
-          Expanded(child: Text(payload.title)),
-        ],
-      ),
-      Text(payload.shareType),
-      if (payload.subtitle != null) Text(payload.subtitle!),
-    ],
-  );
-}
-
-class _PaymentCard extends StatelessWidget {
-  const _PaymentCard({required this.payload});
-  final ChatPaymentPayload payload;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Row(
-        children: [
-          Icon(Icons.payments_outlined, size: 20),
-          SizedBox(width: 8),
-          Text('Pago'),
-        ],
-      ),
-      Text('${payload.currency} ${payload.amount.toStringAsFixed(0)}'),
-      Text('Estado: ${DisplayLabels.bookingStatus(payload.status)}'),
-      if (payload.description != null) Text(payload.description!),
-    ],
-  );
-}
-
-class _GiftCard extends StatelessWidget {
-  const _GiftCard({required this.payload});
-  final ChatGiftPayload payload;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      const Row(
-        children: [
-          Icon(Icons.card_giftcard_outlined, size: 20),
-          SizedBox(width: 8),
-          Text('Regalo'),
-        ],
-      ),
-      Text(payload.giftType),
-      Text('${payload.currency} ${payload.amount.toStringAsFixed(0)}'),
-      if (payload.description != null) Text(payload.description!),
-    ],
-  );
-}
-
-class _ChatVideoTile extends StatelessWidget {
-  const _ChatVideoTile({required this.message});
-
-  final ChatMessage message;
-
-  @override
-  Widget build(BuildContext context) {
-    final url = message.resolvedImageUrl;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: url == null
-            ? null
-            : () => launchUrl(
-                Uri.parse(url),
-                mode: LaunchMode.externalApplication,
-              ),
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          width: 220,
-          height: 140,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.play_circle_fill,
-                size: 48,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 8),
-              const Text('Video'),
-              if (message.body.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(message.body, textAlign: TextAlign.center),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

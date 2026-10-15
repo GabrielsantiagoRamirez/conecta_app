@@ -5,6 +5,12 @@ import '../entities/user_profile.dart';
 abstract interface class ProfileRepository {
   Future<Result<UserProfile>> getMe();
 
+  Future<Result<UserProfile>> linkPhone({
+    required String phone,
+    required String countryCode,
+    String? firebaseIdToken,
+  });
+
   Future<Result<UserProfile>> updateMe({
     required String firstName,
     required String lastName,

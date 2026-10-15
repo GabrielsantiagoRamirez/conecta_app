@@ -1,31 +1,45 @@
-// ignore_for_file: unnecessary_underscores
+﻿// ignore_for_file: unnecessary_underscores
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/result/result.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../data/qr_wallet_repository.dart';
 import '../../domain/entities/ciervo_qr_item.dart';
+import '../bloc/qr_wallet_bloc.dart';
 import '../widgets/ciervo_qr_card.dart';
 
-class QrWalletPage extends StatefulWidget {
+class QrWalletPage extends StatelessWidget {
   const QrWalletPage({this.initialTabIndex = 0, super.key});
 
   final int initialTabIndex;
 
   @override
-  State<QrWalletPage> createState() => _QrWalletPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          QrWalletBloc(getIt<QrWalletRepository>())..add(QrWalletLoadRequested()),
+      child: _QrWalletView(initialTabIndex: initialTabIndex),
+    );
+  }
 }
 
-class _QrWalletPageState extends State<QrWalletPage>
+class _QrWalletView extends StatefulWidget {
+  const _QrWalletView({required this.initialTabIndex});
+
+  final int initialTabIndex;
+
+  @override
+  State<_QrWalletView> createState() => _QrWalletViewState();
+}
+
+class _QrWalletViewState extends State<_QrWalletView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  late Future<_QrWalletState> _state;
 
   @override
   void initState() {
@@ -35,7 +49,6 @@ class _QrWalletPageState extends State<QrWalletPage>
       vsync: this,
       initialIndex: widget.initialTabIndex.clamp(0, 3),
     );
-    _load();
   }
 
   @override
@@ -44,171 +57,113 @@ class _QrWalletPageState extends State<QrWalletPage>
     super.dispose();
   }
 
-  void _load() {
-    _state = _fetch();
-  }
-
-  Future<_QrWalletState> _fetch() async {
-    final repository = getIt<QrWalletRepository>();
-    final bookingsFuture = repository.bookings();
-    final ticketsFuture = repository.tickets();
-    final giftCardsFuture = repository.giftCards();
-    final rewardHistoryFuture = repository.rewardHistory();
-    final rewardsCatalogFuture = repository.rewardsCatalog();
-    final couponsCatalogFuture = repository.couponsCatalog();
-    final pointsFuture = repository.rewardPoints();
-
-    final bookingsResult = await bookingsFuture;
-    final ticketsResult = await ticketsFuture;
-    final giftCardsResult = await giftCardsFuture;
-    final rewardHistoryResult = await rewardHistoryFuture;
-    final rewardsCatalogResult = await rewardsCatalogFuture;
-    final couponsCatalogResult = await couponsCatalogFuture;
-    final pointsResult = await pointsFuture;
-
-    final errors = <String>[];
-    final bookings = _items(bookingsResult, errors, 'Reservas');
-    final tickets = _items(ticketsResult, errors, 'Entradas');
-    final giftCards = _items(giftCardsResult, errors, 'Tarjetas regalo');
-    final benefits = [
-      ..._items(rewardHistoryResult, errors, 'Mis beneficios'),
-      ..._items(rewardsCatalogResult, errors, 'Catalogo de recompensas'),
-      ..._items(couponsCatalogResult, errors, 'Catalogo de cupones'),
-    ];
-    final points = _points(pointsResult, errors);
-
-    return _QrWalletState(
-      bookings: bookings,
-      tickets: tickets,
-      giftCards: giftCards,
-      benefits: benefits,
-      points: points,
-      errors: errors,
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Mis QR'),
-      bottom: TabBar(
-        controller: _tabController,
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        tabs: const [
-          Tab(text: 'Activos'),
-          Tab(text: 'Entradas'),
-          Tab(text: 'Regalo'),
-          Tab(text: 'Beneficios'),
-        ],
-      ),
-    ),
-    body: FutureBuilder<_QrWalletState>(
-      future: _state,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoLoadingState(itemCount: 4);
+  Widget build(BuildContext context) {
+    return BlocConsumer<QrWalletBloc, QrWalletState>(
+      listenWhen: (previous, current) =>
+          previous.effectSerial != current.effectSerial,
+      listener: (context, state) {
+        if (state.effect == QrWalletEffect.failed && state.errorMessage != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(state.errorMessage!)));
         }
-        if (snapshot.hasError) {
-          return CiervoErrorState(
-            title: 'No pudimos cargar tus QR',
-            description: UserErrorMessage.from(snapshot.error!),
-            onRetry: () => setState(_load),
-          );
+        if (state.effect == QrWalletEffect.redeemed) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Beneficio redimido.')));
+          context.read<QrWalletBloc>().add(QrWalletLoadRequested());
         }
-        final state = snapshot.data ?? _QrWalletState.empty();
-        return RefreshIndicator(
-          onRefresh: () async => setState(_load),
-          child: TabBarView(
-            controller: _tabController,
-            children: [
-              _QrList(
-                items: state.activeItems,
-                errors: state.errors,
-                emptyTitle: 'Sin QR activos',
-                emptyDescription:
-                    'Tus reservas, entradas, tarjetas regalo y beneficios activos apareceran aqui.',
-                onRefreshItem: _refreshItem,
-                onRedeemItem: _redeemItem,
-              ),
-              _QrList(
-                items: state.tickets,
-                errors: state.errors,
-                emptyTitle: 'Sin entradas',
-                emptyDescription:
-                    'Tus entradas de eventos apareceran aqui cuando existan.',
-                onRefreshItem: _refreshItem,
-                onRedeemItem: _redeemItem,
-              ),
-              _QrList(
-                items: state.giftCards,
-                errors: state.errors,
-                emptyTitle: 'Sin tarjetas regalo',
-                emptyDescription:
-                    'Tus tarjetas regalo y su historial apareceran aqui.',
-                onRefreshItem: _refreshItem,
-                onRedeemItem: _redeemItem,
-              ),
-              _QrList(
-                items: state.benefits,
-                errors: state.errors,
-                header: _PointsHeader(points: state.points),
-                emptyTitle: 'Sin beneficios',
-                emptyDescription:
-                    'Tu catalogo, puntos e historial de redenciones apareceran aqui.',
-                onRefreshItem: _refreshItem,
-                onRedeemItem: _redeemItem,
-              ),
-            ],
+        final detail = state.detail;
+        if (state.effect == QrWalletEffect.detail && detail != null) {
+          _showQrDetail(detail);
+        }
+      },
+      builder: (context, state) {
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Mis QR'),
+            bottom: TabBar(
+              controller: _tabController,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: const [
+                Tab(text: 'Activos'),
+                Tab(text: 'Entradas'),
+                Tab(text: 'Regalo'),
+                Tab(text: 'Beneficios'),
+              ],
+            ),
           ),
+          body: state.status == QrWalletStatus.initial ||
+                  state.status == QrWalletStatus.loading && state.bookings.isEmpty
+              ? const CiervoLoadingState(itemCount: 4)
+              : state.status == QrWalletStatus.failure
+              ? CiervoErrorState(
+                  title: 'No pudimos cargar tus QR',
+                  description: state.errorMessage ?? 'Intenta de nuevo.',
+                  onRetry: () => context.read<QrWalletBloc>().add(
+                    QrWalletLoadRequested(),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => context.read<QrWalletBloc>().run(
+                    QrWalletLoadRequested(),
+                  ),
+                  child: TabBarView(
+                    controller: _tabController,
+                    children: [
+                      _QrList(
+                        items: state.activeItems,
+                        errors: state.errors,
+                        emptyTitle: 'Sin QR activos',
+                        emptyDescription:
+                            'Tus reservas, entradas, tarjetas regalo y beneficios activos apareceran aqui.',
+                        onRefreshItem: _refreshItem,
+                        onRedeemItem: _redeemItem,
+                      ),
+                      _QrList(
+                        items: state.tickets,
+                        errors: state.errors,
+                        emptyTitle: 'Sin entradas',
+                        emptyDescription:
+                            'Tus entradas de eventos apareceran aqui cuando existan.',
+                        onRefreshItem: _refreshItem,
+                        onRedeemItem: _redeemItem,
+                      ),
+                      _QrList(
+                        items: state.giftCards,
+                        errors: state.errors,
+                        emptyTitle: 'Sin tarjetas regalo',
+                        emptyDescription:
+                            'Tus tarjetas regalo y su historial apareceran aqui.',
+                        onRefreshItem: _refreshItem,
+                        onRedeemItem: _redeemItem,
+                      ),
+                      _QrList(
+                        items: state.benefits,
+                        errors: state.errors,
+                        header: _PointsHeader(points: state.points),
+                        emptyTitle: 'Sin beneficios',
+                        emptyDescription:
+                            'Tu catalogo, puntos e historial de redenciones apareceran aqui.',
+                        onRefreshItem: _refreshItem,
+                        onRedeemItem: _redeemItem,
+                      ),
+                    ],
+                  ),
+                ),
         );
       },
-    ),
-  );
-
-  Future<void> _refreshItem(CiervoQrItem item) async {
-    if (item.type == CiervoQrType.ticket && item.id.isNotEmpty) {
-      final ticketResult = await getIt<QrWalletRepository>().ticket(item.id);
-      if (!mounted) return;
-      final handled = ticketResult.when(
-        success: (ticket) {
-          _showQrDetail(ticket);
-          return true;
-        },
-        failure: (_) => false,
-      );
-      if (handled) return;
-    }
-    if ((item.qrId ?? '').isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('QR no generado para este elemento.')),
-      );
-      return;
-    }
-    final result = await getIt<QrWalletRepository>().getQr(item.qrId!);
-    if (!mounted) return;
-    result.when(
-      success: (qr) => _showQrDetail(qr),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
     );
   }
 
-  Future<void> _redeemItem(CiervoQrItem item) async {
-    final result = await getIt<QrWalletRepository>().redeem(item);
-    if (!mounted) return;
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Beneficio redimido.')));
-        setState(_load);
-      },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
+  void _refreshItem(CiervoQrItem item) {
+    context.read<QrWalletBloc>().add(QrWalletRefreshItemRequested(item));
+  }
+
+  void _redeemItem(CiervoQrItem item) {
+    context.read<QrWalletBloc>().add(QrWalletRedeemRequested(item));
   }
 
   void _showQrDetail(CiervoQrItem item) {
@@ -216,13 +171,13 @@ class _QrWalletPageState extends State<QrWalletPage>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
+      builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: CiervoQrCard(
             item: item,
             onRefresh: () {
-              Navigator.pop(context);
+              Navigator.pop(sheetContext);
               _refreshItem(item);
             },
           ),
@@ -231,7 +186,6 @@ class _QrWalletPageState extends State<QrWalletPage>
     );
   }
 }
-
 class _QrList extends StatelessWidget {
   const _QrList({
     required this.items,
@@ -357,57 +311,3 @@ class _Warnings extends StatelessWidget {
     ),
   );
 }
-
-class _QrWalletState {
-  const _QrWalletState({
-    required this.bookings,
-    required this.tickets,
-    required this.giftCards,
-    required this.benefits,
-    required this.points,
-    required this.errors,
-  });
-
-  factory _QrWalletState.empty() => const _QrWalletState(
-    bookings: [],
-    tickets: [],
-    giftCards: [],
-    benefits: [],
-    points: null,
-    errors: [],
-  );
-
-  final List<CiervoQrItem> bookings;
-  final List<CiervoQrItem> tickets;
-  final List<CiervoQrItem> giftCards;
-  final List<CiervoQrItem> benefits;
-  final int? points;
-  final List<String> errors;
-
-  List<CiervoQrItem> get activeItems => [
-    ...bookings,
-    ...tickets,
-    ...giftCards,
-    ...benefits,
-  ].where((item) => item.status == CiervoQrStatus.active).toList();
-}
-
-List<CiervoQrItem> _items(
-  Result<List<CiervoQrItem>> result,
-  List<String> errors,
-  String label,
-) => result.when(
-  success: (value) => value,
-  failure: (error) {
-    errors.add('$label: ${UserErrorMessage.from(error)}');
-    return const [];
-  },
-);
-
-int? _points(Result<int?> result, List<String> errors) => result.when(
-  success: (value) => value is int ? value : null,
-  failure: (error) {
-    errors.add('Mis puntos: ${UserErrorMessage.from(error)}');
-    return null;
-  },
-);

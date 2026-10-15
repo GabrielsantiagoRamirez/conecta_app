@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/di/service_locator.dart';
-import '../../../core/errors/user_error_message.dart';
 import '../../../core/utils/display_formatters.dart';
-import '../../chat/domain/repositories/chat_repository.dart';
+import '../../chat/presentation/bloc/direct_chat_start_bloc.dart';
 import '../../chat/presentation/pages/chat_conversation_page.dart';
 import '../../chat_payments/presentation/pages/chat_gift_page.dart';
 import '../../chat_payments/presentation/pages/chat_pay_page.dart';
@@ -109,7 +107,7 @@ abstract final class GlobalSearchNavigation {
             ),
             ListTile(
               leading: const Icon(Icons.request_page_outlined),
-              title: const Text('Pinduck'),
+              title: const Text('Pindunk'),
               onTap: () {
                 Navigator.pop(sheetContext);
                 Navigator.of(context).push(
@@ -145,27 +143,27 @@ abstract final class GlobalSearchNavigation {
     BuildContext context,
     UserSearchResult user,
   ) async {
-    final result = await getIt<ChatRepository>().createDirectConversation(
-      targetUserId: user.userId,
-    );
+    final bloc = DirectChatStartBloc.create()
+      ..add(DirectChatCreateRequested(targetUserId: user.userId));
+    final ready = await bloc.stream.firstWhere((state) => state.done);
+    final conversationId = ready.conversationId;
+    final notice = ready.notice;
+    await bloc.close();
     if (!context.mounted) return;
-    result.when(
-      success: (conversation) {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ChatConversationPage(
-              conversationId: conversation.id,
-              title: user.fullName,
-            ),
+    if (conversationId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatConversationPage(
+            conversationId: conversationId,
+            title: user.fullName,
           ),
-        );
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
+        ),
+      );
+      return;
+    }
+    if (notice != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
+    }
   }
 
   static Future<void> _openBusiness(

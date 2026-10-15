@@ -3,9 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../domain/entities/family_payment_card.dart';
-import '../cubit/family_payment_methods_cubit.dart';
+import '../bloc/family_payment_methods_bloc.dart';
 
-/// Requiere un [FamilyPaymentMethodsCubit] en el árbol (p. ej. vía [BlocProvider.value]).
+/// Requiere un [FamilyPaymentMethodsBloc] en el árbol (p. ej. vía [BlocProvider.value]).
 class MercadoPago3dsPage extends StatelessWidget {
   const MercadoPago3dsPage({
     required this.cardId,
@@ -77,8 +77,10 @@ class _MercadoPago3dsViewState extends State<_MercadoPago3dsView> {
       _verifying = true;
       _error = null;
     });
-    final cubit = context.read<FamilyPaymentMethodsCubit>();
-    final ok = await cubit.verifyCard(widget.cardId);
+    final cubit = context.read<FamilyPaymentMethodsBloc>();
+    final ok = await cubit.runFor<bool>(
+      FamilyPaymentMethodsVerifyCard(widget.cardId),
+    );
     if (!mounted) return;
     if (ok) {
       Navigator.of(context).pop(true);
@@ -146,7 +148,7 @@ class _MercadoPago3dsViewState extends State<_MercadoPago3dsView> {
   }
 }
 
-/// Requiere un [FamilyPaymentMethodsCubit] en el árbol (p. ej. vía [BlocProvider.value]).
+/// Requiere un [FamilyPaymentMethodsBloc] en el árbol (p. ej. vía [BlocProvider.value]).
 class EditFamilyCardAliasPage extends StatefulWidget {
   const EditFamilyCardAliasPage({required this.card, super.key});
 
@@ -179,10 +181,12 @@ class _EditFamilyCardAliasPageState extends State<EditFamilyCardAliasPage> {
       _saving = true;
       _error = null;
     });
-    final cubit = context.read<FamilyPaymentMethodsCubit>();
-    final ok = await cubit.updateAlias(
-      cardId: widget.card.id,
-      alias: _controller.text.trim(),
+    final cubit = context.read<FamilyPaymentMethodsBloc>();
+    final ok = await cubit.runFor<bool>(
+      FamilyPaymentMethodsUpdateAlias(
+        cardId: widget.card.id,
+        alias: _controller.text.trim(),
+      ),
     );
     if (!mounted) return;
     if (ok) {

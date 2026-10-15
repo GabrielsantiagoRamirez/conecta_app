@@ -1,12 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/notifications/notifications_sync.dart';
 import '../../../../core/utils/display_formatters.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/membership_upgrade_dialog.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
@@ -14,84 +10,64 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../../media/presentation/authenticated_media_image.dart';
-import '../../../memberships/presentation/cubit/membership_cubit.dart';
-import '../../../notifications/presentation/cubit/notification_badges_cubit.dart';
-import '../../../users/presentation/pages/user_search_page.dart';
+import '../../../memberships/presentation/bloc/membership_bloc.dart';
+import '../../../notifications/presentation/bloc/notification_badges_bloc.dart';
+import '../../../friends/presentation/pages/friends_page.dart';
 import '../../../vakupli/data/vakupli_repository.dart';
 import '../../../vakupli/presentation/pages/vakupli_page.dart';
 import '../../data/chat_empty_dismiss_store.dart';
 import '../../data/chat_inbox_repository.dart';
 import '../../domain/entities/chat_inbox_item.dart';
+import '../../domain/repositories/chat_repository.dart';
+import '../bloc/chat_inbox_bloc.dart';
 import 'chat_conversation_page.dart';
 
-enum _ChatInboxFilter { all, personal, business, vaku }
+enum _ChatInboxFilter { all, personal, business, vaku, history }
 
-class ChatInboxPage extends StatefulWidget {
+class ChatInboxPage extends StatelessWidget {
   const ChatInboxPage({super.key});
 
   @override
-  State<ChatInboxPage> createState() => _ChatInboxPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => ChatInboxBloc(
+        getIt<ChatInboxRepository>(),
+        getIt<ChatEmptyDismissStore>(),
+        getIt<ChatRepository>(),
+      )..add(const ChatInboxStarted()),
+      child: const _ChatInboxView(),
+    );
+  }
 }
 
-class _ChatInboxPageState extends State<ChatInboxPage> {
-  final _repository = getIt<ChatInboxRepository>();
-  final _dismissStore = getIt<ChatEmptyDismissStore>();
-  List<ChatInboxItem> _items = const [];
-  Set<String> _dismissedEmptyIds = {};
-  bool _loading = true;
-  String? _error;
+class _ChatInboxView extends StatefulWidget {
+  const _ChatInboxView();
+
+  @override
+  State<_ChatInboxView> createState() => _ChatInboxViewState();
+}
+
+class _ChatInboxViewState extends State<_ChatInboxView> {
   _ChatInboxFilter _filter = _ChatInboxFilter.all;
-  StreamSubscription<void>? _syncSubscription;
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    _syncSubscription = getIt<NotificationsSync>().onRefresh.listen((_) {
-      if (!mounted) return;
-      _load(silent: true);
-    });
-  }
+  ChatInboxState get _data => context.read<ChatInboxBloc>().state;
 
-  @override
-  void dispose() {
-    _syncSubscription?.cancel();
-    super.dispose();
-  }
+  List<ChatInboxItem> get _items => _data.items;
+
+  Set<String> get _dismissedEmptyIds => _data.dismissedEmptyIds;
+
+  bool get _loading =>
+      _data.status == ChatInboxStatus.initial ||
+      _data.status == ChatInboxStatus.loading;
+
+  String? get _error => _data.errorMessage;
 
   Future<void> _load({bool silent = false}) async {
-    if (!silent) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    final dismissed = await _dismissStore.load();
-    final result = await _repository.loadInbox();
-    if (!mounted) return;
-    result.when(
-      success: (items) {
-        setState(() {
-          _dismissedEmptyIds = dismissed;
-          _items = items;
-          _loading = false;
-        });
-        if (mounted) {
-          final withMessages = items
-              .where((i) => i.hasMessages && !dismissed.contains(i.id))
-              .toList();
-          context.read<NotificationBadgesCubit>().setLocalChatUnread(
-            _repository.totalUnread(withMessages),
-          );
-        }
-      },
-      failure: (error) {
-        if (silent) return;
-        setState(() {
-          _error = UserErrorMessage.from(error);
-          _loading = false;
-        });
-      },
+    context.read<ChatInboxBloc>().add(
+      ChatInboxStarted(
+        silent: silent,
+        folder: _filter == _ChatInboxFilter.history ? 'history' : 'active',
+      ),
     );
   }
 
@@ -103,10 +79,14 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
       _ChatInboxFilter.personal => !isBusiness && !isVaku,
       _ChatInboxFilter.business => isBusiness,
       _ChatInboxFilter.vaku => isVaku,
+      _ChatInboxFilter.history => true,
     };
   }
 
   List<ChatInboxItem> get _visibleItems {
+    if (_filter == _ChatInboxFilter.history) {
+      return _items.where(_matchesFilter).toList();
+    }
     return _items
         .where(
           (item) =>
@@ -152,12 +132,9 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final ids = empty.map((e) => e.id);
-    await _dismissStore.dismissMany(ids);
-    if (!mounted) return;
-    setState(() {
-      _dismissedEmptyIds = {..._dismissedEmptyIds, ...ids};
-    });
+    context.read<ChatInboxBloc>().add(
+      ChatInboxDismissEmpty(empty.map((item) => item.id).toList()),
+    );
   }
 
   Future<void> _openConversation(ChatInboxItem item) async {
@@ -191,7 +168,7 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
   }
 
   Future<void> _openUserSearch() async {
-    final membership = context.read<MembershipCubit>().state;
+    final membership = context.read<MembershipBloc>().state;
     if (!membership.canUsePrivateChat()) {
       await showMembershipUpgradeDialog(
         context,
@@ -201,7 +178,11 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
     }
     await Navigator.of(
       context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const UserSearchPage()));
+    ).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const FriendsPage(pickForChat: true),
+      ),
+    );
     if (mounted) _load();
   }
 
@@ -246,6 +227,15 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
                   : null,
               onTap: () => Navigator.pop(context, _ChatInboxFilter.vaku),
             ),
+            ListTile(
+              leading: const Icon(Icons.history),
+              title: const Text('Chats archivados'),
+              subtitle: const Text('Solo lectura'),
+              trailing: _filter == _ChatInboxFilter.history
+                  ? const Icon(Icons.check)
+                  : null,
+              onTap: () => Navigator.pop(context, _ChatInboxFilter.history),
+            ),
             if (emptyCount > 0) ...[
               const Divider(height: 1),
               ListTile(
@@ -266,16 +256,26 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
     );
     if (selected != null && mounted) {
       setState(() => _filter = selected);
+      _load();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final canPrivateChat = context
-        .watch<MembershipCubit>()
-        .state
-        .canUsePrivateChat();
-    return Scaffold(
+    return BlocListener<ChatInboxBloc, ChatInboxState>(
+      listenWhen: (previous, current) => previous.unread != current.unread,
+      listener: (context, state) {
+        context.read<NotificationBadgesBloc>().add(
+          NotificationBadgesSetLocalChatUnread(state.unread),
+        );
+      },
+      child: BlocBuilder<ChatInboxBloc, ChatInboxState>(
+        builder: (context, _) {
+          final canPrivateChat = context
+              .watch<MembershipBloc>()
+              .state
+              .canUsePrivateChat();
+          return Scaffold(
       appBar: AppBar(
         title: const Text('Chats'),
         actions: [
@@ -290,7 +290,7 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
           ),
           IconButton(
             tooltip: canPrivateChat
-                ? 'Buscar personas'
+                ? 'Elegir amigo'
                 : 'Chat privado no incluido en tu plan',
             icon: const Icon(Icons.person_search_outlined),
             onPressed: _openUserSearch,
@@ -323,6 +323,9 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
         label: Text(canPrivateChat ? 'Nuevo' : 'Mejorar plan'),
       ),
       body: _buildBody(canPrivateChat),
+          );
+        },
+      ),
     );
   }
 
@@ -343,7 +346,7 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
         description:
             'Busca personas, escribe a un negocio o crea un plan Vaku.',
         icon: Icons.chat_bubble_outline,
-        actionLabel: canPrivateChat ? 'Buscar personas' : 'Ver planes',
+        actionLabel: canPrivateChat ? 'Elegir amigo' : 'Ver planes',
         onAction: _openUserSearch,
       );
     }
@@ -372,7 +375,7 @@ class _ChatInboxPageState extends State<ChatInboxPage> {
     }
 
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => _load(),
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.md,

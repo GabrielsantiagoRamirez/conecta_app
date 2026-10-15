@@ -1,113 +1,99 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../family_chat/presentation/pages/family_conversation_page.dart';
 import '../../../kid_me/data/kid_me_repository.dart';
+import '../bloc/kid_family_bloc.dart';
 
-class KidFamilyPage extends StatefulWidget {
+class KidFamilyPage extends StatelessWidget {
   const KidFamilyPage({super.key});
 
   @override
-  State<KidFamilyPage> createState() => _KidFamilyPageState();
-}
-
-class _KidFamilyPageState extends State<KidFamilyPage> {
-  final _repository = getIt<KidMeRepository>();
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _openChat();
-  }
-
-  Future<void> _openChat() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repository.familyChat();
-    if (!mounted) return;
-    result.when(
-      success: (conversation) {
-        setState(() => _loading = false);
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
-            builder: (_) => FamilyConversationPage(conversation: conversation),
-          ),
-        );
-      },
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          KidFamilyBloc(getIt<KidMeRepository>())..add(const KidFamilyStarted()),
+      child: const _KidFamilyView(),
     );
   }
+}
 
-  Future<void> _shareLocation() async {
-    try {
-      final location = await getIt<LocationService>().currentLocation();
-      final result = await _repository.shareLocation(
-        latitude: location.latitude,
-        longitude: location.longitude,
-      );
-      if (!mounted) return;
-      result.when(
-        success: (_) => ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ubicación compartida con tu familia.')),
-        ),
-        failure: (error) => ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No pudimos obtener tu ubicación.')),
-      );
-    }
-  }
+class _KidFamilyView extends StatelessWidget {
+  const _KidFamilyView();
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Mi familia')),
-      body: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_error != null) ...[
-                    Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: AppSpacing.md),
-                    CiervoButton(label: 'Reintentar', onPressed: _openChat),
-                  ] else ...[
-                    CiervoCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const Text('Abriendo chat familiar...'),
-                          const SizedBox(height: AppSpacing.md),
-                          CiervoButton(
-                            label: 'Compartir ubicación',
-                            icon: Icons.location_on_outlined,
-                            onPressed: _shareLocation,
+    return BlocConsumer<KidFamilyBloc, KidFamilyState>(
+      listenWhen: (previous, current) =>
+          previous.conversation != current.conversation ||
+          previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final conversation = state.conversation;
+        if (conversation != null &&
+            state.status == KidFamilyStatus.ready) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute<void>(
+              builder: (_) => FamilyConversationPage(conversation: conversation),
+            ),
+          );
+        }
+        final notice = state.notice;
+        if (notice != null && previousNotice(state)) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(notice)));
+        }
+      },
+      builder: (context, state) {
+        final loading = state.status == KidFamilyStatus.loading ||
+            state.status == KidFamilyStatus.initial;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Mi familia')),
+          body: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: loading
+                ? const Center(child: CircularProgressIndicator())
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (state.errorMessage != null) ...[
+                        Text(state.errorMessage!, textAlign: TextAlign.center),
+                        const SizedBox(height: AppSpacing.md),
+                        CiervoButton(
+                          label: 'Reintentar',
+                          onPressed: () => context.read<KidFamilyBloc>().add(
+                            const KidFamilyStarted(),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-      ),
+                        ),
+                      ] else ...[
+                        CiervoCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Text('Abriendo chat familiar...'),
+                              const SizedBox(height: AppSpacing.md),
+                              CiervoButton(
+                                label: 'Compartir ubicación',
+                                icon: Icons.location_on_outlined,
+                                onPressed: () => context
+                                    .read<KidFamilyBloc>()
+                                    .add(const KidFamilyShareLocation()),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+        );
+      },
     );
   }
 }
+
+bool previousNotice(KidFamilyState state) => state.noticeSeq > 0;

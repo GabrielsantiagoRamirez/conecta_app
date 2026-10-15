@@ -1,5 +1,7 @@
 // ignore_for_file: use_null_aware_elements
 
+import 'package:flutter/foundation.dart';
+
 import '../errors/error_mapper.dart';
 import '../network/api_response_unwrapper.dart';
 import '../network/network_client.dart';
@@ -28,7 +30,7 @@ class GeoRepository {
         final q = address.trim();
         final response = await _client.dio.get<dynamic>(
           '/api/geo/geocode',
-          queryParameters: {'q': q},
+          queryParameters: {'address': q, 'q': q},
         );
         return GeocodeResult.fromJson(unwrapApiMap(response.data));
       });
@@ -55,7 +57,6 @@ class GeoRepository {
     required String query,
     double? latitude,
     double? longitude,
-    double? radiusKm,
     String? country,
     int limit = 8,
     String? sessionToken,
@@ -63,18 +64,26 @@ class GeoRepository {
     final q = query.trim();
     if (q.length < 2) return const <GeoAutocompleteItem>[];
     final params = <String, dynamic>{'q': q, 'limit': limit.clamp(1, 15)};
-    if (latitude != null) params['latitude'] = latitude;
-    if (longitude != null) params['longitude'] = longitude;
-    if (radiusKm != null) params['radiusKm'] = radiusKm;
+    if (latitude != null) {
+      params['latitude'] = double.parse(latitude.toStringAsFixed(6));
+    }
+    if (longitude != null) {
+      params['longitude'] = double.parse(longitude.toStringAsFixed(6));
+    }
     if (country != null && country.trim().isNotEmpty) {
       params['country'] = country.trim().toUpperCase();
     }
     if (sessionToken != null && sessionToken.isNotEmpty) {
       params['sessionToken'] = sessionToken;
     }
+    debugPrint('[GEO] autocomplete params=$params');
     final response = await _client.dio.get<dynamic>(
       '/api/geo/autocomplete',
       queryParameters: params,
+    );
+    debugPrint(
+      '[GEO] autocomplete q="$q" country=${params['country']} '
+      'status=${response.statusCode}',
     );
     final value = unwrapApiResponse(response.data);
     final raw = value is Map
@@ -108,7 +117,12 @@ class GeoRepository {
     try {
       return Success(await action());
     } catch (error) {
-      return Failure(ErrorMapper.fromObject(error));
+      final mapped = ErrorMapper.fromObject(error);
+      debugPrint(
+        '[GEO] error ${mapped.statusCode ?? '-'} '
+        '${mapped.code ?? ''} ${mapped.message}',
+      );
+      return Failure(mapped);
     }
   }
 }

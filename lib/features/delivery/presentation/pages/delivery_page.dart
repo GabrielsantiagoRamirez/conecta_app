@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_labels.dart';
@@ -9,6 +11,7 @@ import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/entities/delivery_models.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/delivery_home_bloc.dart';
 import 'delivery_apply_page.dart';
 import 'available_delivery_orders_page.dart';
 import 'delivery_orders_page.dart';
@@ -16,234 +19,218 @@ import 'delivery_chat_list_page.dart';
 import 'delivery_settlement_account_page.dart';
 import 'delivery_settlements_page.dart';
 
-class DeliveryPage extends StatefulWidget {
+class DeliveryPage extends StatelessWidget {
   const DeliveryPage({super.key});
+
   @override
-  State<DeliveryPage> createState() => _DeliveryPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => DeliveryHomeBloc(
+      getIt<DeliveryRepository>(),
+      locationService: getIt<LocationService>(),
+    )..add(DeliveryHomeStarted()),
+    child: const _DeliveryHomeView(),
+  );
 }
 
-class _DeliveryPageState extends State<DeliveryPage> {
-  DeliveryProfile? _profile;
-  bool _loading = true;
-  bool _acting = false;
-  String? _error;
+class _DeliveryHomeView extends StatelessWidget {
+  const _DeliveryHomeView();
 
   @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await getIt<DeliveryRepository>().me();
-    if (!mounted) return;
-    result.when(
-      success: (value) => setState(() {
-        _profile = value;
-        _loading = false;
-      }),
-      failure: (e) => setState(() {
-        _error = UserErrorMessage.from(e);
-        _loading = false;
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Trabajar como domiciliario')),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                    child: CiervoCard(
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.error_outline,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(child: Text(_error!)),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (_profile == null) ...[
-                  _NotRegisteredCard(
-                    onApply: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DeliveryApplyPage(),
-                        ),
-                      );
-                      _load();
-                    },
-                  ),
-                ] else ...[
-                  _StatusHeroCard(profile: _profile!),
-                  if (_profile!.status.toLowerCase().contains('reject') &&
-                      (_profile!.settlementAccountRejectionReason?.isNotEmpty ??
-                          false))
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.md),
-                      child: CiervoCard(
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline,
-                              color: Theme.of(context).colorScheme.error,
+  Widget build(BuildContext context) {
+    return BlocConsumer<DeliveryHomeBloc, DeliveryHomeState>(
+      listenWhen: (previous, current) =>
+          previous.notice?.nonce != current.notice?.nonce,
+      listener: (context, state) {
+        final message = state.notice?.message;
+        if (message == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      },
+      builder: (context, state) {
+        final profile = state.profile;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Trabajar como domiciliario')),
+          body: state.loading
+              ? const Center(child: CircularProgressIndicator())
+              : RefreshIndicator(
+                  onRefresh: () {
+                    final completer = Completer<void>();
+                    context.read<DeliveryHomeBloc>().add(
+                      DeliveryHomeStarted(completer: completer),
+                    );
+                    return completer.future;
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: [
+                      if (state.errorMessage != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                          child: CiervoCard(
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                                const SizedBox(width: AppSpacing.sm),
+                                Expanded(child: Text(state.errorMessage!)),
+                              ],
                             ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                _profile!.settlementAccountRejectionReason!,
+                          ),
+                        ),
+                      if (profile == null) ...[
+                        _NotRegisteredCard(
+                          onApply: () async {
+                            await Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DeliveryApplyPage(),
+                              ),
+                            );
+                            if (!context.mounted) return;
+                            context.read<DeliveryHomeBloc>().add(
+                              DeliveryHomeStarted(),
+                            );
+                          },
+                        ),
+                      ] else ...[
+                        _StatusHeroCard(profile: profile),
+                        if (profile.status.toLowerCase().contains('reject') &&
+                            (profile
+                                    .settlementAccountRejectionReason
+                                    ?.isNotEmpty ??
+                                false))
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpacing.md),
+                            child: CiervoCard(
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline,
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Expanded(
+                                    child: Text(
+                                      profile.settlementAccountRejectionReason!,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: AppSpacing.md),
-                  _RequirementsCard(profile: _profile!),
-                  const SizedBox(height: AppSpacing.md),
-                  _InfoCard(profile: _profile!),
-                  if (_profile!.isApproved) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    _AvailabilityCard(
-                      profile: _profile!,
-                      acting: _acting,
-                      onToggle: _toggleOnline,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    if (!_profile!.isSettlementAccountVerified)
-                      CiervoButton(
-                        label: 'Registrar cuenta de liquidación',
-                        icon: Icons.account_balance_outlined,
-                        onPressed: _openSettlementAccount,
-                      ),
-                    if (!_profile!.isSettlementAccountVerified)
-                      const SizedBox(height: AppSpacing.sm),
-                    CiervoButton(
-                      label: 'Actualizar mi ubicación',
-                      icon: Icons.my_location,
-                      state: _acting
-                          ? CiervoButtonState.loading
-                          : CiervoButtonState.normal,
-                      onPressed: _acting ? null : _updateLocation,
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    Text(
-                      'Acciones',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _ActionGrid(
-                      onAvailable: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const AvailableDeliveryOrdersPage(),
-                        ),
-                      ),
-                      onOrders: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DeliveryOrdersPage(),
-                        ),
-                      ),
-                      onChat: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DeliveryChatListPage(),
-                        ),
-                      ),
-                      onSettlement: _openSettlementAccount,
-                      onSettlements: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const DeliverySettlementsPage(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-  );
-
-  Future<void> _toggleOnline(bool online) async {
-    if (!_profile!.isApproved) return;
-    if (_profile!.canGoOnline == false) {
-      _showError(
-        _profile!.onlineBlockReason ??
-            'Completa los requisitos pendientes para conectarte.',
-      );
-      return;
-    }
-    if (!_profile!.isSettlementAccountVerified) {
-      _showError(
-        'Tu cuenta de liquidación debe estar aprobada para conectarte.',
-      );
-      return;
-    }
-    setState(() => _acting = true);
-    final result = await getIt<DeliveryRepository>().setOnline(online);
-    if (!mounted) return;
-    result.when(
-      success: (p) => setState(() {
-        _profile = p;
-        _acting = false;
-      }),
-      failure: (e) {
-        setState(() => _acting = false);
-        _showError(e);
+                          ),
+                        const SizedBox(height: AppSpacing.md),
+                        _RequirementsCard(profile: profile),
+                        const SizedBox(height: AppSpacing.md),
+                        _InfoCard(profile: profile),
+                        if (profile.isApproved) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _AvailabilityCard(
+                            profile: profile,
+                            acting: state.acting,
+                            onToggle: (online) =>
+                                _toggleOnline(context, profile, online),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          if (!profile.isSettlementAccountVerified)
+                            CiervoButton(
+                              label: 'Registrar cuenta de liquidación',
+                              icon: Icons.account_balance_outlined,
+                              onPressed: () =>
+                                  _openSettlementAccount(context, profile),
+                            ),
+                          if (!profile.isSettlementAccountVerified)
+                            const SizedBox(height: AppSpacing.sm),
+                          CiervoButton(
+                            label: 'Actualizar mi ubicación',
+                            icon: Icons.my_location,
+                            state: state.acting
+                                ? CiervoButtonState.loading
+                                : CiervoButtonState.normal,
+                            onPressed: state.acting
+                                ? null
+                                : () => context.read<DeliveryHomeBloc>().add(
+                                    const DeliveryHomeUpdateLocation(),
+                                  ),
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          Text(
+                            'Acciones',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          _ActionGrid(
+                            onAvailable: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    const AvailableDeliveryOrdersPage(),
+                              ),
+                            ),
+                            onOrders: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DeliveryOrdersPage(),
+                              ),
+                            ),
+                            onChat: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DeliveryChatListPage(),
+                              ),
+                            ),
+                            onSettlement: () =>
+                                _openSettlementAccount(context, profile),
+                            onSettlements: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const DeliverySettlementsPage(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
+        );
       },
     );
   }
+}
 
-  Future<void> _updateLocation() async {
-    setState(() => _acting = true);
-    try {
-      var permission = await getIt<LocationService>().permissionStatus();
-      if (permission.name != 'granted') {
-        permission = await getIt<LocationService>().requestPermission();
-      }
-      final location = await getIt<LocationService>().currentLocation();
-      final result = await getIt<DeliveryRepository>().updateLocation(
-        location.latitude,
-        location.longitude,
-        location.accuracy,
-      );
-      if (!mounted) return;
-      setState(() => _acting = false);
-      result.when(success: (_) => _load(), failure: _showError);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _acting = false);
-        _showError(e);
-      }
-    }
-  }
-
-  void _showError(Object error) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-
-  Future<void> _openSettlementAccount() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DeliverySettlementAccountPage(profile: _profile),
-      ),
+void _toggleOnline(BuildContext context, DeliveryProfile profile, bool online) {
+  if (!profile.isApproved) return;
+  if (profile.canGoOnline == false) {
+    _showError(
+      context,
+      profile.onlineBlockReason ??
+          'Completa los requisitos pendientes para conectarte.',
     );
-    _load();
+    return;
   }
+  if (!profile.isSettlementAccountVerified) {
+    _showError(
+      context,
+      'Tu cuenta de liquidación debe estar aprobada para conectarte.',
+    );
+    return;
+  }
+  context.read<DeliveryHomeBloc>().add(DeliveryHomeSetOnline(online));
+}
+
+void _showError(BuildContext context, String message) => ScaffoldMessenger.of(
+  context,
+).showSnackBar(SnackBar(content: Text(message)));
+
+Future<void> _openSettlementAccount(
+  BuildContext context,
+  DeliveryProfile profile,
+) async {
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => DeliverySettlementAccountPage(profile: profile),
+    ),
+  );
+  if (!context.mounted) return;
+  context.read<DeliveryHomeBloc>().add(DeliveryHomeStarted());
 }
 
 class _NotRegisteredCard extends StatelessWidget {

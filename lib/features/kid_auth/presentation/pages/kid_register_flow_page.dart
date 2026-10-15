@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/session/session_manager.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/ciervo_date_picker.dart';
 import '../../../../core/utils/app_routes.dart';
@@ -12,15 +11,29 @@ import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../data/repositories/kid_auth_repository_impl.dart';
 import '../../domain/entities/kid_registration.dart';
+import '../bloc/kid_register_bloc.dart';
 
-class KidRegisterFlowPage extends StatefulWidget {
+class KidRegisterFlowPage extends StatelessWidget {
   const KidRegisterFlowPage({super.key});
 
   @override
-  State<KidRegisterFlowPage> createState() => _KidRegisterFlowPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KidRegisterBloc(getIt<KidAuthRepository>())
+        ..add(const KidRegisterStarted()),
+      child: const _KidRegisterFlowView(),
+    );
+  }
 }
 
-class _KidRegisterFlowPageState extends State<KidRegisterFlowPage> {
+class _KidRegisterFlowView extends StatefulWidget {
+  const _KidRegisterFlowView();
+
+  @override
+  State<_KidRegisterFlowView> createState() => _KidRegisterFlowViewState();
+}
+
+class _KidRegisterFlowViewState extends State<_KidRegisterFlowView> {
   final _pageController = PageController();
   final _guardianCode = TextEditingController();
   final _guardianEmail = TextEditingController();
@@ -31,11 +44,14 @@ class _KidRegisterFlowPageState extends State<KidRegisterFlowPage> {
   final _pin = TextEditingController();
   final _confirmPin = TextEditingController();
 
-  GuardianVerifyResult? _verifiedGuardian;
   DateTime? _birthDate;
   String? _documentType;
-  bool _loading = false;
   bool _obscurePin = true;
+
+  bool get _loading => context.watch<KidRegisterBloc>().state.submitting;
+
+  GuardianVerifyResult? get _verifiedGuardian =>
+      context.watch<KidRegisterBloc>().state.guardian;
 
   @override
   void dispose() {
@@ -58,32 +74,16 @@ class _KidRegisterFlowPageState extends State<KidRegisterFlowPage> {
       _showError('Ingresa el código CIERVO del tutor y su correo.');
       return;
     }
-    setState(() => _loading = true);
-    final result = await getIt<KidAuthRepository>().verifyGuardian(
-      guardianEmail: email,
-      guardianCiervoCode: code,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (verified) {
-        setState(() {
-          _loading = false;
-          _verifiedGuardian = verified;
-        });
-        _pageController.nextPage(
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      },
-      failure: (error) {
-        setState(() => _loading = false);
-        _showError(UserErrorMessage.from(error));
-      },
+    context.read<KidRegisterBloc>().add(
+      KidRegisterVerifyGuardian(
+        guardianEmail: email,
+        guardianCiervoCode: code,
+      ),
     );
   }
 
   Future<void> _registerKid() async {
-    final guardian = _verifiedGuardian;
+    final guardian = context.read<KidRegisterBloc>().state.guardian;
     if (guardian == null || _birthDate == null || _documentType == null) {
       _showError('Completa todos los campos.');
       return;
@@ -100,33 +100,22 @@ class _KidRegisterFlowPageState extends State<KidRegisterFlowPage> {
     final date = _birthDate!;
     final isoDate =
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-    setState(() => _loading = true);
-    final result = await getIt<KidAuthRepository>().registerKid(
-      KidSelfRegisterRequest(
-        guardianUserId: guardian.guardianUserId,
-        guardianEmail: guardian.guardianEmail.isNotEmpty
-            ? guardian.guardianEmail
-            : _guardianEmail.text.trim(),
-        firstName: _firstName.text.trim(),
-        lastName: _lastName.text.trim(),
-        birthDate: isoDate,
-        documentType: _documentType!,
-        documentNumber: _documentNumber.text.trim(),
-        username: _username.text.trim(),
-        pin: _pin.text.trim(),
+    context.read<KidRegisterBloc>().add(
+      KidRegisterSubmit(
+        KidSelfRegisterRequest(
+          guardianUserId: guardian.guardianUserId,
+          guardianEmail: guardian.guardianEmail.isNotEmpty
+              ? guardian.guardianEmail
+              : _guardianEmail.text.trim(),
+          firstName: _firstName.text.trim(),
+          lastName: _lastName.text.trim(),
+          birthDate: isoDate,
+          documentType: _documentType!,
+          documentNumber: _documentNumber.text.trim(),
+          username: _username.text.trim(),
+          pin: _pin.text.trim(),
+        ),
       ),
-    );
-    if (!mounted) return;
-    await result.when(
-      success: (session) async {
-        await getIt<SessionManager>().saveTokens(session.tokens);
-        if (!mounted) return;
-        context.go(AppRoutes.root);
-      },
-      failure: (error) {
-        setState(() => _loading = false);
-        _showError(UserErrorMessage.from(error));
-      },
     );
   }
 
@@ -151,12 +140,29 @@ class _KidRegisterFlowPageState extends State<KidRegisterFlowPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return BlocListener<KidRegisterBloc, KidRegisterState>(
+      listenWhen: (previous, current) =>
+          previous.status != current.status ||
+          previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        if (state.status == KidRegisterStatus.verified) {
+          _pageController.nextPage(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          );
+        } else if (state.status == KidRegisterStatus.registered) {
+          context.go(AppRoutes.root);
+        } else if (state.errorMessage != null) {
+          _showError(state.errorMessage!);
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(title: const Text('Crear cuenta Kids')),
       body: PageView(
         controller: _pageController,
         physics: const NeverScrollableScrollPhysics(),
         children: [_buildVerifyStep(context), _buildRegisterStep(context)],
+      ),
       ),
     );
   }

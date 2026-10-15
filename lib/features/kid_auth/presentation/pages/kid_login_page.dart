@@ -1,32 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/device/device_installation_service.dart';
-import '../../../../core/errors/app_exception.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/firebase/firebase_auth_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/app_routes.dart';
-import '../../../../core/version/app_version_service.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
-import '../../../kids_v2/data/repositories/kids_v2_repositories.dart'
-    as kids_v2;
-import '../../../kids_v2/domain/models/kids_v2_models.dart';
+import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
+import '../bloc/kid_auth_bloc.dart';
 
-class KidLoginPage extends StatefulWidget {
+class KidLoginPage extends StatelessWidget {
   const KidLoginPage({super.key});
 
   @override
-  State<KidLoginPage> createState() => _KidLoginPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          KidAuthBloc(getIt<KidsAuthRepository>())..add(const KidAuthStarted()),
+      child: const _KidLoginView(),
+    );
+  }
 }
 
-class _KidLoginPageState extends State<KidLoginPage> {
+class _KidLoginView extends StatefulWidget {
+  const _KidLoginView();
+
+  @override
+  State<_KidLoginView> createState() => _KidLoginViewState();
+}
+
+class _KidLoginViewState extends State<_KidLoginView> {
   final _username = TextEditingController();
   final _pin = TextEditingController();
-  bool _loading = false;
   bool _obscurePin = true;
 
   @override
@@ -36,7 +44,7 @@ class _KidLoginPageState extends State<KidLoginPage> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     final username = _username.text.trim();
     final pin = _pin.text.trim();
     if (username.isEmpty ||
@@ -50,26 +58,8 @@ class _KidLoginPageState extends State<KidLoginPage> {
       );
       return;
     }
-    setState(() => _loading = true);
-    final installation = getIt<DeviceInstallationService>();
-    final result = await getIt<kids_v2.KidsAuthRepository>().login(
-      KidPinLoginCommand(
-        username: username,
-        pin: pin,
-        deviceId: await installation.deviceId(),
-        platform: installation.platform,
-        appVersion: await getIt<AppVersionService>().version(),
-      ),
-    );
-    if (!mounted) return;
-    result.when(
-      success: (_) => context.go(AppRoutes.root),
-      failure: (error) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_kidAuthError(error))));
-      },
+    context.read<KidAuthBloc>().add(
+      KidAuthLoginPin(username: username, pin: pin),
     );
   }
 
@@ -80,49 +70,9 @@ class _KidLoginPageState extends State<KidLoginPage> {
         : null;
     if (firebase.currentUser == null && credentials == null) return;
     if (!mounted) return;
-    setState(() => _loading = true);
-    try {
-      if (credentials != null) {
-        await firebase.signInWithEmail(
-          email: credentials.$1,
-          password: credentials.$2,
-        );
-      }
-      final installation = getIt<DeviceInstallationService>();
-      final deviceId = await installation.deviceId();
-      final result = await getIt<kids_v2.KidsAuthRepository>().login(
-        KidFirebaseLoginCommand(
-          firebaseIdToken: await firebase.freshIdToken(),
-          deviceId: deviceId,
-          platform: installation.platform,
-          appVersion: await getIt<AppVersionService>().version(),
-        ),
-      );
-      if (!mounted) return;
-      result.when(
-        success: (_) => context.go(AppRoutes.root),
-        failure: (error) async {
-          setState(() => _loading = false);
-          if (_isDeviceRegistrationError(error)) {
-            await _showDeviceRegistrationInfo(
-              firebaseUid: firebase.currentUser?.uid,
-              deviceId: deviceId,
-              error: error,
-            );
-            return;
-          }
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(_kidAuthError(error))));
-        },
-      );
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-    }
+    context.read<KidAuthBloc>().add(
+      KidAuthLoginFirebase(email: credentials?.$1, password: credentials?.$2),
+    );
   }
 
   Future<(String, String)?> _firebaseCredentials() async {
@@ -169,44 +119,7 @@ class _KidLoginPageState extends State<KidLoginPage> {
     return result;
   }
 
-  String _kidAuthError(Object error) {
-    if (error is AppException) {
-      final source = '${error.code} ${error.message}'.toUpperCase();
-      if (source.contains('PENDING')) {
-        return 'Este dispositivo está pendiente de aprobación del tutor.';
-      }
-      if (source.contains('REVOKED')) {
-        return 'El tutor revocó este dispositivo. Solicita un nuevo registro.';
-      }
-      if (source.contains('DEVICE') &&
-          (source.contains('APPROV') || source.contains('AUTHORIZED'))) {
-        return 'Este dispositivo todavía no está aprobado por el tutor.';
-      }
-    }
-    return UserErrorMessage.from(error);
-  }
-
-  bool _isDeviceRegistrationError(Object error) {
-    if (error is! AppException) return false;
-    final source = '${error.code} ${error.message}'.toUpperCase();
-    return source.contains('DEVICE') &&
-            (source.contains('PENDING') ||
-                source.contains('APPROV') ||
-                source.contains('AUTHORIZED') ||
-                source.contains('REGISTER')) ||
-        source.contains('REVOKED');
-  }
-
-  Future<void> _showDeviceRegistrationInfo({
-    required String? firebaseUid,
-    required String deviceId,
-    required Object error,
-  }) {
-    final uid = firebaseUid?.trim();
-    final registrationText = [
-      if (uid?.isNotEmpty == true) 'Firebase UID: $uid',
-      'Device ID: $deviceId',
-    ].join('\n');
+  Future<void> _showDeviceRegistrationInfo(KidDeviceRegistrationNotice notice) {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -216,19 +129,21 @@ class _KidLoginPageState extends State<KidLoginPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(_kidAuthError(error)),
+            Text(notice.message),
             const SizedBox(height: AppSpacing.md),
             const Text(
               'Comparte estos datos con tu tutor para que registre y apruebe exactamente este dispositivo:',
             ),
             const SizedBox(height: AppSpacing.sm),
-            SelectableText(registrationText),
+            SelectableText(notice.registrationText),
           ],
         ),
         actions: [
           TextButton.icon(
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: registrationText));
+              await Clipboard.setData(
+                ClipboardData(text: notice.registrationText),
+              );
               if (dialogContext.mounted) {
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                   const SnackBar(
@@ -251,81 +166,106 @@ class _KidLoginPageState extends State<KidLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Soy hijo/a')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            CiervoCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Ingresa con tu cuenta Kids',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'Usa el usuario y PIN que te dio tu tutor.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  TextField(
-                    controller: _username,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Usuario',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextField(
-                    controller: _pin,
-                    obscureText: _obscurePin,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'PIN',
-                      prefixIcon: const Icon(Icons.pin_outlined),
-                      suffixIcon: IconButton(
-                        onPressed: () =>
-                            setState(() => _obscurePin = !_obscurePin),
-                        icon: Icon(
-                          _obscurePin
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
+    return BlocConsumer<KidAuthBloc, KidAuthState>(
+      listenWhen: (previous, current) =>
+          previous.status != current.status ||
+          previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        if (state.status == KidAuthStatus.authenticated) {
+          context.go(AppRoutes.root);
+          return;
+        }
+        final device = state.deviceRegistration;
+        if (device != null) {
+          _showDeviceRegistrationInfo(device);
+          return;
+        }
+        final message = state.errorMessage;
+        if (message != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
+        }
+      },
+      builder: (context, state) {
+        final loading = state.submitting;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Soy hijo/a')),
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                CiervoCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Ingresa con tu cuenta Kids',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        'Usa el usuario y PIN que te dio tu tutor.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextField(
+                        controller: _username,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'Usuario',
+                          prefixIcon: Icon(Icons.person_outline),
                         ),
                       ),
-                    ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: _pin,
+                        obscureText: _obscurePin,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: 'PIN',
+                          prefixIcon: const Icon(Icons.pin_outlined),
+                          suffixIcon: IconButton(
+                            onPressed: () =>
+                                setState(() => _obscurePin = !_obscurePin),
+                            icon: Icon(
+                              _obscurePin
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      CiervoButton(
+                        label: loading ? 'Ingresando' : 'Entrar',
+                        icon: Icons.login,
+                        state: loading
+                            ? CiervoButtonState.loading
+                            : CiervoButtonState.normal,
+                        onPressed: loading ? null : _submit,
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      CiervoButton(
+                        label: 'Entrar con Firebase Kids',
+                        icon: Icons.verified_user_outlined,
+                        variant: CiervoButtonVariant.secondary,
+                        onPressed: loading ? null : _submitFirebase,
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'La cuenta y el dispositivo Kids deben ser registrados y aprobados por el tutor principal.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.lg),
-                  CiervoButton(
-                    label: _loading ? 'Ingresando' : 'Entrar',
-                    icon: Icons.login,
-                    state: _loading
-                        ? CiervoButtonState.loading
-                        : CiervoButtonState.normal,
-                    onPressed: _loading ? null : _submit,
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  CiervoButton(
-                    label: 'Entrar con Firebase Kids',
-                    icon: Icons.verified_user_outlined,
-                    variant: CiervoButtonVariant.secondary,
-                    onPressed: _loading ? null : _submitFirebase,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    'La cuenta y el dispositivo Kids deben ser registrados y aprobados por el tutor principal.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

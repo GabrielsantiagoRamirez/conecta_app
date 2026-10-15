@@ -6,18 +6,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/di/service_locator.dart';
 import '../../core/experience/experience_mode.dart';
-import '../../core/experience/experience_mode_cubit.dart';
+import '../../core/experience/experience_mode_bloc.dart';
 import '../../core/experience/operational_session_id.dart';
 import '../../core/kids/selected_kid_context.dart';
-import '../../core/result/result.dart';
-import '../../core/session/auth_token_claims.dart';
-import '../../core/session/session_manager.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/ciervo_share.dart';
-import '../../features/kid_me/data/kid_me_repository.dart';
-import '../../features/profile/domain/repositories/profile_repository.dart';
-import '../../features/wallet/domain/repositories/wallet_repository.dart';
 import '../../features/wallet/presentation/widgets/ciervo_digital_card.dart';
+import '../identity/ciervo_session_identity_bloc.dart';
 import 'ciervo_logo_mark.dart';
 
 Future<void> shareCiervoId(String id, {String? label}) async {
@@ -56,60 +51,11 @@ Future<void> copyCiervoUsername(BuildContext context, String username) async {
   );
 }
 
-Future<String?> resolveCiervoUserCodeForSession() async {
-  final session = getIt<SessionManager>();
-  if (!session.state.isAuthenticated) return null;
-  final token = await session.accessToken();
-  if (token == null || token.isEmpty) return null;
-  final claims = AuthTokenClaims.fromJwt(token);
-  if (claims.routeKind == 'Kid') {
-    final result = await getIt<KidMeRepository>().profile();
-    return result.when(
-      success: (profile) =>
-          profile.ciervoUserCode.isNotEmpty ? profile.ciervoUserCode : null,
-      failure: (_) => null,
-    );
-  }
-  final kidContext = getIt<SelectedKidContext>();
-  if (kidContext.isActive) return kidContext.kidId;
-  final walletId = await getIt<WalletRepository>().myCiervoId();
-  if (walletId case Success(value: final identity)) {
-    return identity.ciervoUserCode;
-  }
-  final profile = await getIt<ProfileRepository>().getMe();
-  return profile.when(
-    success: (user) => user.ciervoUserCode,
-    failure: (_) => null,
-  );
-}
+Future<String?> resolveCiervoUserCodeForSession() =>
+    CiervoSessionIdentityBloc.resolveCode();
 
-Future<String?> resolveUsernameForSession() async {
-  final session = getIt<SessionManager>();
-  if (!session.state.isAuthenticated) return null;
-  final token = await session.accessToken();
-  if (token == null || token.isEmpty) return null;
-  final claims = AuthTokenClaims.fromJwt(token);
-  if (claims.routeKind == 'Kid') {
-    final result = await getIt<KidMeRepository>().profile();
-    return result.when(
-      success: (profile) {
-        final user = profile.username.trim();
-        if (user.isEmpty) return null;
-        return user.startsWith('@') ? user : '@$user';
-      },
-      failure: (_) => null,
-    );
-  }
-  final profile = await getIt<ProfileRepository>().getMe();
-  return profile.when(
-    success: (user) {
-      final raw = user.username?.trim();
-      if (raw == null || raw.isEmpty) return null;
-      return raw.startsWith('@') ? raw : '@$raw';
-    },
-    failure: (_) => null,
-  );
-}
+Future<String?> resolveUsernameForSession() =>
+    CiervoSessionIdentityBloc.resolveUsername();
 
 /// Logo CIERVO en círculo. Al tocar abre chips de ID y username; se cierra a los 5 s.
 class CiervoUserIdBadge extends StatefulWidget {
@@ -267,7 +213,7 @@ class _CiervoUserIdBadgeState extends State<CiervoUserIdBadge>
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final logoSize = widget.compact ? 40.0 : 48.0;
-    final mode = context.watch<ExperienceModeCubit>().state.mode;
+    final mode = context.watch<ExperienceModeBloc>().state.mode;
     final hasUsername = _username != null && _username!.isNotEmpty;
 
     return AnimatedBuilder(

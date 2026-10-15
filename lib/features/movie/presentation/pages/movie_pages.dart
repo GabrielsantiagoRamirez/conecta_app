@@ -7,10 +7,10 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/permissions/app_permission_service.dart';
-import '../../../chat/domain/repositories/chat_repository.dart';
 import '../../domain/models/movie_commands.dart';
 import '../../domain/models/movie_models.dart';
-import '../cubit/movie_cubit.dart';
+import '../bloc/movie_bloc.dart';
+import '../bloc/movie_event.dart';
 import '../cubit/movie_state.dart';
 import '../widgets/movie_share_sheet.dart';
 
@@ -20,12 +20,10 @@ class MovieCatalogPage extends StatefulWidget {
     required this.onMovieSelected,
     this.maximumMinimumAge,
     this.onHistoryRequested,
-    this.chatRepository,
   });
   final ValueChanged<MovieSummary> onMovieSelected;
   final int? maximumMinimumAge;
   final VoidCallback? onHistoryRequested;
-  final ChatRepository? chatRepository;
 
   @override
   State<MovieCatalogPage> createState() => _MovieCatalogPageState();
@@ -39,8 +37,8 @@ class _MovieCatalogPageState extends State<MovieCatalogPage> {
   void initState() {
     super.initState();
     _scroll.addListener(_loadMore);
-    context.read<MovieCubit>().loadCatalog(
-      maximumMinimumAge: widget.maximumMinimumAge,
+    context.read<MovieBloc>().add(
+      MovieLoadCatalog(maximumMinimumAge: widget.maximumMinimumAge),
     );
   }
 
@@ -55,7 +53,7 @@ class _MovieCatalogPageState extends State<MovieCatalogPage> {
 
   void _loadMore() {
     if (_scroll.position.extentAfter < 320) {
-      context.read<MovieCubit>().loadMoreCatalog();
+      context.read<MovieBloc>().add(const MovieLoadMoreCatalog());
     }
   }
 
@@ -64,7 +62,7 @@ class _MovieCatalogPageState extends State<MovieCatalogPage> {
       widget.onHistoryRequested!();
       return;
     }
-    final cubit = context.read<MovieCubit>();
+    final cubit = context.read<MovieBloc>();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider.value(
@@ -76,12 +74,7 @@ class _MovieCatalogPageState extends State<MovieCatalogPage> {
   }
 
   Future<void> _share(MovieSummary movie) async {
-    final repository = widget.chatRepository ?? getIt<ChatRepository>();
-    final shared = await showMovieShareSheet(
-      context: context,
-      movie: movie,
-      repository: repository,
-    );
+    final shared = await showMovieShareSheet(context: context, movie: movie);
     if (shared == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Película compartida en el chat.')),
@@ -108,19 +101,23 @@ class _MovieCatalogPageState extends State<MovieCatalogPage> {
           child: SearchBar(
             controller: _search,
             hintText: 'Buscar película',
-            onSubmitted: (value) => context.read<MovieCubit>().loadCatalog(
-              search: value,
-              maximumMinimumAge: widget.maximumMinimumAge,
+            onSubmitted: (value) => context.read<MovieBloc>().add(
+              MovieLoadCatalog(
+                search: value,
+                maximumMinimumAge: widget.maximumMinimumAge,
+              ),
             ),
           ),
         ),
         Expanded(
-          child: BlocBuilder<MovieCubit, MovieState>(
+          child: BlocBuilder<MovieBloc, MovieState>(
             builder: (context, state) => _MovieBody(
               state: state,
-              retry: () => context.read<MovieCubit>().loadCatalog(
-                search: _search.text,
-                maximumMinimumAge: widget.maximumMinimumAge,
+              retry: () => context.read<MovieBloc>().add(
+                MovieLoadCatalog(
+                  search: _search.text,
+                  maximumMinimumAge: widget.maximumMinimumAge,
+                ),
               ),
               child: ListView.builder(
                 controller: _scroll,
@@ -174,7 +171,7 @@ class _MovieShowtimesPageState extends State<MovieShowtimesPage> {
   @override
   void initState() {
     super.initState();
-    context.read<MovieCubit>().loadShowtimes(widget.movieId);
+    context.read<MovieBloc>().add(MovieLoadShowtimes(widget.movieId));
   }
 
   @override
@@ -182,7 +179,7 @@ class _MovieShowtimesPageState extends State<MovieShowtimesPage> {
     appBar: AppBar(
       title: const Text('Funciones'),
       actions: [
-        BlocBuilder<MovieCubit, MovieState>(
+        BlocBuilder<MovieBloc, MovieState>(
           buildWhen: (previous, current) =>
               previous.showtimes != current.showtimes,
           builder: (context, state) {
@@ -200,7 +197,6 @@ class _MovieShowtimesPageState extends State<MovieShowtimesPage> {
                         durationMinutes: 0,
                         language: '',
                       ),
-                      repository: getIt<ChatRepository>(),
                     ),
               icon: const Icon(Icons.share_outlined),
             );
@@ -208,10 +204,12 @@ class _MovieShowtimesPageState extends State<MovieShowtimesPage> {
         ),
       ],
     ),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) => _MovieBody(
         state: state,
-        retry: () => context.read<MovieCubit>().loadShowtimes(widget.movieId),
+        retry: () => context.read<MovieBloc>().add(
+          MovieLoadShowtimes(widget.movieId),
+        ),
         child: ListView.builder(
           itemCount: state.showtimes.length,
           itemBuilder: (context, index) {
@@ -251,16 +249,17 @@ class _MovieSeatsPageState extends State<MovieSeatsPage> {
   @override
   void initState() {
     super.initState();
-    context.read<MovieCubit>().loadSeats(widget.showtimeId);
+    context.read<MovieBloc>().add(MovieLoadSeats(widget.showtimeId));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Selecciona asientos')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) => _MovieBody(
         state: state,
-        retry: () => context.read<MovieCubit>().loadSeats(widget.showtimeId),
+        retry: () =>
+            context.read<MovieBloc>().add(MovieLoadSeats(widget.showtimeId)),
         child: Column(
           children: [
             const Padding(
@@ -283,9 +282,11 @@ class _MovieSeatsPageState extends State<MovieSeatsPage> {
                     selected: selected,
                     label: Text(seat.code),
                     onSelected: seat.available
-                        ? (_) => context.read<MovieCubit>().toggleSeat(
-                            seat,
-                            ticketCount: widget.ticketCount,
+                        ? (_) => context.read<MovieBloc>().add(
+                            MovieToggleSeat(
+                              seat,
+                              ticketCount: widget.ticketCount,
+                            ),
                           )
                         : null,
                   );
@@ -337,11 +338,11 @@ class _MovieRequestPageState extends State<MovieRequestPage> {
   @override
   void initState() {
     super.initState();
-    final cubit = context.read<MovieCubit>();
+    final cubit = context.read<MovieBloc>();
     if (widget.requestId != null) {
-      cubit.loadRequest(widget.requestId!);
+      cubit.add(MovieLoadRequest(widget.requestId!));
     } else if (widget.createCommand != null) {
-      cubit.createRequest(widget.createCommand!);
+      cubit.add(MovieCreateRequest(widget.createCommand!));
     }
   }
 
@@ -354,16 +355,20 @@ class _MovieRequestPageState extends State<MovieRequestPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Solicitud de cine')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) {
         final request = state.request;
         return _MovieBody(
           state: state,
           retry: () {
             if (widget.requestId != null) {
-              context.read<MovieCubit>().loadRequest(widget.requestId!);
+              context.read<MovieBloc>().add(
+                MovieLoadRequest(widget.requestId!),
+              );
             } else if (widget.createCommand != null) {
-              context.read<MovieCubit>().createRequest(widget.createCommand!);
+              context.read<MovieBloc>().add(
+                MovieCreateRequest(widget.createCommand!),
+              );
             }
           },
           child: request == null
@@ -392,14 +397,14 @@ class _MovieRequestPageState extends State<MovieRequestPage> {
                       ),
                       FilledButton(
                         onPressed: () => context
-                            .read<MovieCubit>()
-                            .approveRequest(request.id),
+                            .read<MovieBloc>()
+                            .add(MovieApproveRequest(request.id)),
                         child: const Text('Aprobar con Wallet'),
                       ),
                       OutlinedButton(
                         onPressed: () => context
-                            .read<MovieCubit>()
-                            .rejectRequest(request.id, _reason.text),
+                            .read<MovieBloc>()
+                            .add(MovieRejectRequest(request.id, _reason.text)),
                         child: const Text('Rechazar'),
                       ),
                     ],
@@ -407,8 +412,8 @@ class _MovieRequestPageState extends State<MovieRequestPage> {
                         request.status == MovieRequestStatus.approved)
                       TextButton(
                         onPressed: () => context
-                            .read<MovieCubit>()
-                            .cancelRequest(request.id),
+                            .read<MovieBloc>()
+                            .add(MovieCancelRequest(request.id)),
                         child: const Text('Cancelar solicitud'),
                       ),
                     if (request.status == MovieRequestStatus.approved &&
@@ -459,21 +464,21 @@ class _MovieReservationPageState extends State<MovieReservationPage> {
   @override
   void initState() {
     super.initState();
-    final cubit = context.read<MovieCubit>();
-    cubit.setSelectedSeatCodes(widget.selectedSeatCodes);
-    cubit.createReservation(widget.createCommand);
+    final cubit = context.read<MovieBloc>();
+    cubit.add(MovieSetSelectedSeatCodes(widget.selectedSeatCodes));
+    cubit.add(MovieCreateReservation(widget.createCommand));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Reserva')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) {
         final reservation = state.reservation;
         return _MovieBody(
           state: state,
-          retry: () => context.read<MovieCubit>().createReservation(
-            widget.createCommand,
+          retry: () => context.read<MovieBloc>().add(
+            MovieCreateReservation(widget.createCommand),
           ),
           child: reservation == null
               ? const SizedBox.shrink()
@@ -505,7 +510,9 @@ class _MovieReservationPageState extends State<MovieReservationPage> {
                       ),
                     if (reservation.status == MovieReservationStatus.draft)
                       FilledButton(
-                        onPressed: context.read<MovieCubit>().holdSelectedSeats,
+                        onPressed: () => context.read<MovieBloc>().add(
+                          const MovieHoldSelectedSeats(),
+                        ),
                         child: const Text('Reservar asientos seleccionados'),
                       ),
                     if (widget.allowWalletPayment &&
@@ -515,12 +522,13 @@ class _MovieReservationPageState extends State<MovieReservationPage> {
                                 MovieReservationStatus.pendingPayment))
                       FilledButton.icon(
                         icon: const Icon(Icons.account_balance_wallet_outlined),
-                        onPressed: () =>
-                            context.read<MovieCubit>().payReservation(
-                              PayMovieReservationCommand(
-                                idempotencyKey: _paymentKey,
-                              ),
+                        onPressed: () => context.read<MovieBloc>().add(
+                          MoviePayReservation(
+                            PayMovieReservationCommand(
+                              idempotencyKey: _paymentKey,
                             ),
+                          ),
+                        ),
                         label: const Text('Pagar con Wallet'),
                       ),
                     if (reservation.status ==
@@ -561,7 +569,7 @@ class _MovieRequestPaymentPageState extends State<MovieRequestPaymentPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Pagar entradas')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) {
         final reservation = state.reservation;
         return _MovieBody(
@@ -603,9 +611,11 @@ class _MovieRequestPaymentPageState extends State<MovieRequestPaymentPage> {
   );
 
   void _pay(BuildContext context) {
-    context.read<MovieCubit>().payReservationById(
-      widget.reservationId,
-      PayMovieReservationCommand(idempotencyKey: _idempotencyKey),
+    context.read<MovieBloc>().add(
+      MoviePayReservationById(
+        widget.reservationId,
+        PayMovieReservationCommand(idempotencyKey: _idempotencyKey),
+      ),
     );
   }
 }
@@ -621,17 +631,19 @@ class MovieWalletQrPage extends StatefulWidget {
 class _MovieWalletQrPageState extends State<MovieWalletQrPage> {
   @override
   void dispose() {
-    context.read<MovieCubit>().dismissQr();
+    context.read<MovieBloc>().add(const MovieDismissQr());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Entrada QR')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) => _MovieBody(
         state: state,
-        retry: () => context.read<MovieCubit>().issueQr(widget.reservationId),
+        retry: () => context.read<MovieBloc>().add(
+          MovieIssueQr(widget.reservationId),
+        ),
         child: state.qr == null
             ? Center(
                 child: Padding(
@@ -649,8 +661,8 @@ class _MovieWalletQrPageState extends State<MovieWalletQrPage> {
                       const SizedBox(height: 16),
                       FilledButton.icon(
                         icon: const Icon(Icons.qr_code_2),
-                        onPressed: () => context.read<MovieCubit>().issueQr(
-                          widget.reservationId,
+                        onPressed: () => context.read<MovieBloc>().add(
+                          MovieIssueQr(widget.reservationId),
                         ),
                         label: const Text('Emitir y mostrar ahora'),
                       ),
@@ -700,12 +712,12 @@ class _MovieHistoryPageWidgetState extends State<MovieHistoryPageWidget> {
   void initState() {
     super.initState();
     _scroll.addListener(_loadMore);
-    context.read<MovieCubit>().loadHistory();
+    context.read<MovieBloc>().add(const MovieLoadHistory());
   }
 
   void _loadMore() {
     if (_scroll.position.extentAfter < 320) {
-      context.read<MovieCubit>().loadMoreHistory();
+      context.read<MovieBloc>().add(const MovieLoadMoreHistory());
     }
   }
 
@@ -720,10 +732,10 @@ class _MovieHistoryPageWidgetState extends State<MovieHistoryPageWidget> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Historial de cine')),
-    body: BlocBuilder<MovieCubit, MovieState>(
+    body: BlocBuilder<MovieBloc, MovieState>(
       builder: (context, state) => _MovieBody(
         state: state,
-        retry: context.read<MovieCubit>().loadHistory,
+        retry: () => context.read<MovieBloc>().add(const MovieLoadHistory()),
         child: ListView.builder(
           controller: _scroll,
           itemCount:
@@ -796,7 +808,7 @@ class _MovieQrConsumePageState extends State<MovieQrConsumePage> {
     await _scanner.stop();
     if (!mounted) return;
     try {
-      await context.read<MovieCubit>().consumeQr(token);
+      context.read<MovieBloc>().add(MovieConsumeQr(token));
     } on ArgumentError {
       if (mounted) {
         setState(() => _busy = false);
@@ -808,7 +820,7 @@ class _MovieQrConsumePageState extends State<MovieQrConsumePage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Consumir entrada')),
-    body: BlocConsumer<MovieCubit, MovieState>(
+    body: BlocConsumer<MovieBloc, MovieState>(
       listener: (context, state) {
         if (state.consumption != null) {
           ScaffoldMessenger.of(context).showSnackBar(

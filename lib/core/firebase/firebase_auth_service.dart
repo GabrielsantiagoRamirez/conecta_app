@@ -1,10 +1,24 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import 'firebase_id_token.dart';
 
 /// Wrapper del SDK Firebase Auth (teléfono + email).
 class FirebaseAuthService {
+  FirebaseAuthService({GoogleSignIn? googleSignIn})
+    : _googleSignIn =
+          googleSignIn ??
+          GoogleSignIn(
+            scopes: const ['email', 'profile'],
+            serverClientId:
+                '613568140358-fio9sg78tfu2qkcbn33ljs34enkar98g.apps.googleusercontent.com',
+          );
+
+  final GoogleSignIn _googleSignIn;
+  DateTime? _idTokenIssuedAt;
+
   FirebaseAuth get _auth => FirebaseAuth.instance;
 
   User? get currentUser => _auth.currentUser;
@@ -157,7 +171,71 @@ class FirebaseAuthService {
     );
   }
 
-  Future<void> signOut() => _auth.signOut();
+  /// Vincula SMS a la sesión actual (correo). No reemplaza el usuario Firebase.
+  Future<void> linkPhoneCredential({
+    required String verificationId,
+    required String smsCode,
+  }) async {
+    final credential = PhoneAuthProvider.credential(
+      verificationId: verificationId,
+      smsCode: smsCode.trim(),
+    );
+    final user = currentUser;
+    if (user == null) {
+      await signInWithCredentialRecovering(credential);
+      return;
+    }
+    try {
+      await user.linkWithCredential(credential);
+    } on FirebaseAuthException catch (error) {
+      if (error.code == 'provider-already-linked' ||
+          error.code == 'credential-already-in-use') {
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  /// `true` si el usuario eligió una cuenta. `false` si canceló el selector.
+  Future<bool> signInWithGoogle() async {
+    try {
+      final account = await _googleSignIn.signIn();
+      if (account == null) return false;
+      final googleAuth = await account.authentication;
+      final credential = GoogleAuthProvider.credential(
+        idToken: googleAuth.idToken,
+        accessToken: googleAuth.accessToken,
+      );
+      await signInWithCredentialRecovering(credential);
+      _idTokenIssuedAt = DateTime.now();
+      return true;
+    } on PlatformException catch (error) {
+      final code = error.code.toLowerCase();
+      if (code.contains('cancel')) return false;
+      rethrow;
+    }
+  }
+
+  void noteIdTokenIssued() {
+    _idTokenIssuedAt = DateTime.now();
+  }
+
+  /// Refresca el ID token si la sesión de Google lleva más de 50 minutos.
+  Future<String> googleIdToken() {
+    final issuedAt = _idTokenIssuedAt;
+    final stale =
+        issuedAt == null ||
+        DateTime.now().difference(issuedAt) > const Duration(minutes: 50);
+    return freshIdToken(forceRefresh: stale);
+  }
+
+  Future<void> signOut() async {
+    await _auth.signOut();
+    try {
+      await _googleSignIn.signOut();
+    } catch (_) {}
+    _idTokenIssuedAt = null;
+  }
 
   /// Revierte registro Firebase si el backend falló tras crear la cuenta.
   Future<void> rollbackRecentRegistration() async {

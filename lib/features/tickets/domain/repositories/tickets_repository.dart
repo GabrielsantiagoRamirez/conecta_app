@@ -40,4 +40,12 @@ abstract interface class TicketsRepository {
   Future<Result<List<WalletTicket>>> walletTickets();
   Future<Result<List<WalletTicket>>> walletHistory();
   Future<Result<WalletTicket>> walletTicket(String ticketId);
+  Future<Result<void>> giftTicket({
+    required String ticketId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    String? message,
+  });
+  Future<Result<void>> acceptTicketGift(String giftId);
+  Future<Result<void>> rejectTicketGift(String giftId);
 }

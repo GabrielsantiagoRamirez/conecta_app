@@ -4,10 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/result/result.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../core/widgets/vaku_extra_slots_upgrade_ack_dialog.dart';
@@ -21,28 +18,46 @@ import '../../../payments/domain/repositories/payments_repository.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../../wallet/domain/entities/nfc_models.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
-import '../cubit/membership_cubit.dart';
+import '../bloc/membership_bloc.dart';
+import '../bloc/membership_page_bloc.dart';
 import '../../data/memberships_repository.dart';
 import '../../domain/entities/membership_plan.dart';
 
-class MembershipPage extends StatefulWidget {
+class MembershipPage extends StatelessWidget {
   const MembershipPage({super.key});
 
   @override
-  State<MembershipPage> createState() => _MembershipPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => MembershipPageBloc(
+        getIt<MembershipsRepository>(),
+        getIt<ProfileRepository>(),
+        getIt<PaymentsRepository>(),
+        getIt<WalletRepository>(),
+      )..add(const MembershipPageLoad()),
+      child: const _MembershipPageBody(),
+    );
+  }
 }
 
-class _MembershipPageState extends State<MembershipPage>
+class _MembershipPageBody extends StatefulWidget {
+  const _MembershipPageBody();
+
+  @override
+  State<_MembershipPageBody> createState() => _MembershipPageState();
+}
+
+class _MembershipPageState extends State<_MembershipPageBody>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  late Future<_MembershipData> _data;
-  String? _subscribingPlanId;
+  int _seenNoticeSeq = 0;
+  int _seenCheckoutSeq = 0;
+  int _seenRefreshSeq = 0;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    _load();
   }
 
   @override
@@ -51,43 +66,14 @@ class _MembershipPageState extends State<MembershipPage>
     super.dispose();
   }
 
-  void _load() {
-    final repo = getIt<MembershipsRepository>();
-    _data = () async {
-      final profileResult = await getIt<ProfileRepository>().getMe();
-      final countryCode = profileResult.when(
-        success: (profile) => (profile.countryCode ?? '').trim().isNotEmpty
-            ? profile.countryCode!.trim().toUpperCase()
-            : CountryRegistration.defaultCountryCode(),
-        failure: (_) => CountryRegistration.defaultCountryCode(),
-      );
-      final plansResult = await repo.clientPlans(countryCode: countryCode);
-      final meResult = await repo.myMembership();
-      final benefitsResult = await repo.benefits();
-      final invoicesResult = await repo.invoices();
-      return _MembershipData(
-        plans: plansResult.when(success: (v) => v, failure: (e) => throw e),
-        membership: meResult.when(success: (v) => v, failure: (_) => const {}),
-        benefits: benefitsResult.when(
-          success: (v) => v,
-          failure: (_) => const {},
-        ),
-        invoices: invoicesResult.when(
-          success: (v) => v,
-          failure: (_) => const [],
-        ),
-      );
-    }();
-  }
-
-  String? _currentPlanCode(_MembershipData data) {
+  String? _currentPlanCode(MembershipPageState data) {
     final code = data.membership['planCode'] ?? data.membership['code'];
     if (code != null && '$code'.isNotEmpty) return '$code'.toLowerCase();
     final current = data.plans.where((plan) => plan.isCurrent).firstOrNull;
     return current?.code.toLowerCase();
   }
 
-  bool _isCurrentPlan(MembershipPlan plan, _MembershipData data) {
+  bool _isCurrentPlan(MembershipPlan plan, MembershipPageState data) {
     final currentCode = _currentPlanCode(data);
     if (currentCode != null &&
         plan.code.toLowerCase() == currentCode.toLowerCase()) {
@@ -98,7 +84,9 @@ class _MembershipPageState extends State<MembershipPage>
   }
 
   Future<void> _subscribe(MembershipPlan plan) async {
-    if (_subscribingPlanId != null) return;
+    if (context.read<MembershipPageBloc>().state.subscribingPlanId != null) {
+      return;
+    }
     if (plan.requiresCustomQuote) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -136,97 +124,13 @@ class _MembershipPageState extends State<MembershipPage>
     );
     if (!canContinueUpgrade || !mounted) return;
 
-    setState(() => _subscribingPlanId = plan.id);
-    final membershipsRepo = getIt<MembershipsRepository>();
-    final paymentsRepo = getIt<PaymentsRepository>();
-
-    if (plan.isFree) {
-      final result = await membershipsRepo.subscribeFree(planId: plan.id);
-      if (!mounted) return;
-      setState(() => _subscribingPlanId = null);
-      result.when(
-        success: (_) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Plan ${plan.name} activado.')),
-          );
-          context.read<MembershipCubit>().load();
-          setState(_load);
-        },
-        failure: (error) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-        },
-      );
-      return;
-    }
-
-    if (!plan.supportsCheckout) {
-      setState(() => _subscribingPlanId = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Este plan no admite checkout automatico.'),
-        ),
-      );
-      return;
-    }
-
-    final key =
-        'membership-${plan.id}-${DateTime.now().microsecondsSinceEpoch}';
-    final intentResult = await paymentsRepo.createMembershipSubscribeIntent(
-      membershipPlanId: plan.id,
-      idempotencyKey: key,
-    );
-    if (!mounted) return;
-
-    await intentResult.when(
-      success: (intent) async {
-        if (intent.checkoutUrl.isNotEmpty) {
-          await launchUrl(
-            Uri.parse(intent.checkoutUrl),
-            mode: LaunchMode.externalApplication,
-          );
-        }
-        final poll = await paymentsRepo.pollIntent(intent.id);
-        if (!mounted) return;
-        setState(() => _subscribingPlanId = null);
-        poll.when(
-          success: (finalIntent) {
-            if (finalIntent.isApproved) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Plan ${plan.name} activado.')),
-              );
-              context.read<MembershipCubit>().load();
-              setState(_load);
-            } else if (finalIntent.isRejected) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Pago rechazado. Intenta nuevamente.'),
-                ),
-              );
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Pago ${finalIntent.statusLabel.toLowerCase()}. Consulta tu historial.',
-                  ),
-                ),
-              );
-            }
-          },
-          failure: (error) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(UserErrorMessage.from(error))),
-            );
-          },
-        );
-      },
-      failure: (error) {
-        setState(() => _subscribingPlanId = null);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    context.read<MembershipPageBloc>().add(
+      MembershipPageSubscribe(
+        planId: plan.id,
+        planName: plan.name,
+        isFree: plan.isFree,
+        supportsCheckout: plan.supportsCheckout,
+      ),
     );
   }
 
@@ -251,26 +155,47 @@ class _MembershipPageState extends State<MembershipPage>
       ),
     );
     if (confirmed != true || !mounted) return;
-    final result = await getIt<MembershipsRepository>().cancel();
-    if (!mounted) return;
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Plan cancelado. Ahora estás en Free.')),
-        );
-        context.read<MembershipCubit>().load();
-        setState(_load);
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
+    context.read<MembershipPageBloc>().add(const MembershipPageCancel());
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      BlocListener<MembershipPageBloc, MembershipPageState>(
+        listenWhen: (previous, next) =>
+            previous.noticeSeq != next.noticeSeq ||
+            previous.checkoutSeq != next.checkoutSeq ||
+            previous.refreshGlobalSeq != next.refreshGlobalSeq,
+        listener: (context, state) async {
+          if (state.refreshGlobalSeq != _seenRefreshSeq) {
+            _seenRefreshSeq = state.refreshGlobalSeq;
+            if (_seenRefreshSeq > 0) {
+              context.read<MembershipBloc>().add(MembershipLoad());
+            }
+          }
+          if (state.noticeSeq != _seenNoticeSeq) {
+            _seenNoticeSeq = state.noticeSeq;
+            final notice = state.notice;
+            if (notice != null) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(notice)));
+            }
+          }
+          if (state.checkoutSeq == _seenCheckoutSeq) return;
+          _seenCheckoutSeq = state.checkoutSeq;
+          final url = state.checkoutUrl;
+          final intentId = state.checkoutIntentId;
+          if (url == null || url.isEmpty || intentId == null) return;
+          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+          if (!context.mounted) return;
+          context.read<MembershipPageBloc>().add(
+            MembershipPagePollCheckout(
+              intentId: intentId,
+              planName: state.checkoutPlanName ?? '',
+            ),
+          );
+        },
+        child: Scaffold(
     appBar: AppBar(
       title: const Text('Membresia'),
       bottom: TabBar(
@@ -284,23 +209,24 @@ class _MembershipPageState extends State<MembershipPage>
         ],
       ),
     ),
-    body: FutureBuilder<_MembershipData>(
-      future: _data,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
+    body: BlocBuilder<MembershipPageBloc, MembershipPageState>(
+      builder: (context, payload) {
+        if (payload.status == MembershipPageStatus.loading ||
+            payload.status == MembershipPageStatus.initial) {
           return const CiervoLoadingState(itemCount: 4);
         }
-        if (snapshot.hasError) {
+        if (payload.status == MembershipPageStatus.failure) {
           return Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
             child: CiervoErrorState(
               title: 'No pudimos cargar membresias',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(_load),
+              description: payload.errorMessage ?? 'Intenta de nuevo.',
+              onRetry: () => context.read<MembershipPageBloc>().add(
+                const MembershipPageLoad(),
+              ),
             ),
           );
         }
-        final payload = snapshot.data!;
         final plans = payload.plans;
         if (plans.isEmpty) {
           return const Padding(
@@ -314,7 +240,9 @@ class _MembershipPageState extends State<MembershipPage>
           );
         }
         return RefreshIndicator(
-          onRefresh: () async => setState(_load),
+          onRefresh: () async => context.read<MembershipPageBloc>().add(
+            const MembershipPageLoad(),
+          ),
           child: TabBarView(
             controller: _tabController,
             children: [
@@ -322,7 +250,7 @@ class _MembershipPageState extends State<MembershipPage>
                 plans: plans,
                 membership: payload.membership,
                 isCurrentPlan: (plan) => _isCurrentPlan(plan, payload),
-                renewing: _subscribingPlanId != null,
+                renewing: payload.subscribingPlanId != null,
                 onRenew: () {
                   final current =
                       plans
@@ -336,30 +264,22 @@ class _MembershipPageState extends State<MembershipPage>
               _PlansList(
                 plans: plans,
                 isCurrentPlan: (plan) => _isCurrentPlan(plan, payload),
-                subscribingPlanId: _subscribingPlanId,
+                subscribingPlanId: payload.subscribingPlanId,
                 onSubscribe: _subscribe,
               ),
-              _BenefitsView(benefits: payload.benefits, plans: plans),
+              _BenefitsView(
+                benefits: payload.benefits,
+                plans: plans,
+                physicalCards: payload.physicalCards,
+              ),
               _InvoicesView(invoices: payload.invoices),
             ],
           ),
         );
       },
     ),
-  );
-}
-
-class _MembershipData {
-  const _MembershipData({
-    required this.plans,
-    required this.membership,
-    required this.benefits,
-    required this.invoices,
-  });
-  final List<MembershipPlan> plans;
-  final Map<String, dynamic> membership;
-  final Map<String, dynamic> benefits;
-  final List<Map<String, dynamic>> invoices;
+        ),
+      );
 }
 
 class _MyMembership extends StatelessWidget {
@@ -560,10 +480,15 @@ class _PlansList extends StatelessWidget {
 }
 
 class _BenefitsView extends StatelessWidget {
-  const _BenefitsView({required this.benefits, required this.plans});
+  const _BenefitsView({
+    required this.benefits,
+    required this.plans,
+    required this.physicalCards,
+  });
 
   final Map<String, dynamic> benefits;
   final List<MembershipPlan> plans;
+  final List<PhysicalNfcCard> physicalCards;
 
   @override
   Widget build(BuildContext context) {
@@ -615,17 +540,26 @@ class _BenefitsView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        _PrintedUidBenefitsCard(benefits: benefits, plans: plans),
+        _PrintedUidBenefitsCard(
+          benefits: benefits,
+          plans: plans,
+          physicalCards: physicalCards,
+        ),
       ],
     );
   }
 }
 
 class _PrintedUidBenefitsCard extends StatelessWidget {
-  const _PrintedUidBenefitsCard({required this.benefits, required this.plans});
+  const _PrintedUidBenefitsCard({
+    required this.benefits,
+    required this.plans,
+    required this.physicalCards,
+  });
 
   final Map<String, dynamic> benefits;
   final List<MembershipPlan> plans;
+  final List<PhysicalNfcCard> physicalCards;
 
   bool get _isPremium {
     return plans.any(
@@ -663,14 +597,7 @@ class _PrintedUidBenefitsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Result<List<PhysicalNfcCard>>>(
-      future: getIt<WalletRepository>().physicalNfcCards(),
-      builder: (context, snapshot) {
-        final cards = snapshot.data?.when(
-          success: (items) => items,
-          failure: (_) => const <PhysicalNfcCard>[],
-        );
-        final associated = cards ?? const <PhysicalNfcCard>[];
+    final associated = physicalCards;
         final entitled = _entitledUids;
         final matching = entitled.isEmpty
             ? const <PhysicalNfcCard>[]
@@ -715,8 +642,6 @@ class _PrintedUidBenefitsCard extends StatelessWidget {
             ],
           ),
         );
-      },
-    );
   }
 }
 

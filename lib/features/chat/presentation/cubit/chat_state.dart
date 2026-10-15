@@ -16,6 +16,11 @@ class ChatState {
     this.isSending = false,
     this.errorMessage,
     this.chatButtons = const [],
+    this.peerSecurityLevel,
+    this.peerSecurityMessage,
+    this.safetyWarning,
+    this.notice,
+    this.noticeSeq = 0,
   });
   final ChatStatus status;
   final List<ChatConversation> conversations;
@@ -27,6 +32,11 @@ class ChatState {
   final bool isLoadingMore;
   final bool isSending;
   final String? errorMessage;
+  final String? peerSecurityLevel;
+  final String? peerSecurityMessage;
+  final String? safetyWarning;
+  final String? notice;
+  final int noticeSeq;
 
   ChatState copyWith({
     ChatStatus? status,
@@ -39,7 +49,13 @@ class ChatState {
     bool? isSending,
     String? errorMessage,
     List<ChatButton>? chatButtons,
+    String? peerSecurityLevel,
+    String? peerSecurityMessage,
+    String? safetyWarning,
+    String? notice,
+    int? noticeSeq,
     bool clearError = false,
+    bool clearSafetyWarning = false,
   }) => ChatState(
     status: status ?? this.status,
     conversations: conversations ?? this.conversations,
@@ -51,5 +67,12 @@ class ChatState {
     isLoadingMore: isLoadingMore ?? this.isLoadingMore,
     isSending: isSending ?? this.isSending,
     errorMessage: clearError ? null : errorMessage ?? this.errorMessage,
+    peerSecurityLevel: peerSecurityLevel ?? this.peerSecurityLevel,
+    peerSecurityMessage: peerSecurityMessage ?? this.peerSecurityMessage,
+    safetyWarning: clearSafetyWarning
+        ? null
+        : safetyWarning ?? this.safetyWarning,
+    notice: notice ?? this.notice,
+    noticeSeq: noticeSeq ?? this.noticeSeq,
   );
 }

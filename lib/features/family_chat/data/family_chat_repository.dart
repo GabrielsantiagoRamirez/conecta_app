@@ -69,42 +69,60 @@ class FamilyChatRepository {
         .toList();
   });
 
-  Future<Result<ChatMessage>> sendText(String id, String body) =>
-      _guard(() async {
-        final response = await _client.dio.post<dynamic>(
-          '/api/family/conversations/$id/messages',
-          data: {'body': body, 'messageType': 'Text'},
-        );
-        return messageFromJson(unwrapApiMap(response.data));
-      });
+  Future<Result<ChatMessage>> sendText(
+    String id,
+    String body, {
+    String? replyToMessageId,
+  }) => _guard(() async {
+    final response = await _client.dio.post<dynamic>(
+      '/api/family/conversations/$id/messages',
+      data: {
+        'body': body,
+        'messageType': 'Text',
+        if (replyToMessageId != null && replyToMessageId.isNotEmpty)
+          'replyToMessageId': int.tryParse(replyToMessageId) ?? replyToMessageId,
+      },
+    );
+    return messageFromJson(unwrapApiMap(response.data));
+  });
 
   Future<Result<ChatMessage>> sendMedia(
     String id, {
     required String path,
     required String fileName,
+    String? type,
+    int? durationSeconds,
+    String? replyToMessageId,
   }) => _guard(() async {
-    final uploaded = await const ChatImageUploader().uploadForConversation(
-      conversationId: id,
-      localPath: path,
-    );
-    if (uploaded != null) {
-      final response = await _client.dio.post<dynamic>(
-        '/api/family/conversations/$id/messages',
-        data: {
-          'messageType': 'Image',
-          'body': '',
-          'mediaUrl': uploaded.mediaUrl,
-          'storagePath': uploaded.storagePath,
-          'mediaType': uploaded.mediaType,
-          'attachmentUrl': uploaded.mediaUrl,
-        },
+    final resolvedType = type ?? 'Image';
+    if (resolvedType == 'Image') {
+      final uploaded = await const ChatImageUploader().uploadForConversation(
+        conversationId: id,
+        localPath: path,
       );
-      return messageFromJson(unwrapApiMap(response.data));
+      if (uploaded != null) {
+        final response = await _client.dio.post<dynamic>(
+          '/api/family/conversations/$id/messages',
+          data: {
+            'messageType': 'Image',
+            'body': '',
+            'mediaUrl': uploaded.mediaUrl,
+            'storagePath': uploaded.storagePath,
+            'mediaType': uploaded.mediaType,
+            'attachmentUrl': uploaded.mediaUrl,
+            if (replyToMessageId != null) 'replyToMessageId': replyToMessageId,
+          },
+        );
+        return messageFromJson(unwrapApiMap(response.data));
+      }
     }
     final response = await _client.dio.post<dynamic>(
       '/api/family/conversations/$id/messages/media',
       data: FormData.fromMap({
         'file': await MultipartFile.fromFile(path, filename: fileName),
+        if (resolvedType.isNotEmpty) 'type': resolvedType,
+        if (durationSeconds != null) 'durationSeconds': durationSeconds,
+        if (replyToMessageId != null) 'replyToMessageId': replyToMessageId,
       }),
     );
     return messageFromJson(unwrapApiMap(response.data));

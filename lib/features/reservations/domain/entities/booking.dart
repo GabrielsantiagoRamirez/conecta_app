@@ -23,6 +23,9 @@ class Booking {
     this.qrExpiresAt,
     this.confirmation,
     this.conversationId,
+    this.role,
+    this.guestStatus,
+    this.guests = const [],
   });
 
   final int id;
@@ -46,6 +49,27 @@ class Booking {
   final DateTime? qrExpiresAt;
   final ActionConfirmation? confirmation;
   final String? conversationId;
+  final String? role;
+  final String? guestStatus;
+  final List<BookingGuest> guests;
+
+  bool get isHost => (role ?? 'host').toLowerCase() != 'guest';
+}
+
+class BookingGuest {
+  const BookingGuest({
+    required this.userId,
+    required this.displayName,
+    this.photoUrl,
+    this.status,
+    this.ciervoUserCode,
+  });
+
+  final String userId;
+  final String displayName;
+  final String? photoUrl;
+  final String? status;
+  final String? ciervoUserCode;
 }
 
 class EventBookingOption {

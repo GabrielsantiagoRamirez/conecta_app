@@ -11,7 +11,9 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../domain/entities/marketplace_models.dart';
 import '../../domain/repositories/marketplace_repository.dart';
-import '../cubit/marketplace_cubit.dart';
+import '../bloc/marketplace_bloc.dart';
+import '../bloc/marketplace_event.dart';
+import '../bloc/marketplace_state.dart';
 import '../widgets/marketplace_filters_sheet.dart';
 import '../widgets/marketplace_promo_card.dart';
 
@@ -21,10 +23,10 @@ class MarketplacePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => MarketplaceCubit(
+      create: (_) => MarketplaceBloc(
         repository: getIt<MarketplaceRepository>(),
         locationService: getIt<LocationService>(),
-      )..initialize(),
+      )..add(const MarketplaceInitialize()),
       child: const _MarketplaceView(),
     );
   }
@@ -60,19 +62,19 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
     if (!_scrollController.hasClients) return;
     final max = _scrollController.position.maxScrollExtent;
     if (_scrollController.position.pixels > max - 400) {
-      context.read<MarketplaceCubit>().loadMore();
+      context.read<MarketplaceBloc>().add(const MarketplaceLoadMore());
     }
   }
 
   Future<void> _openFilters() async {
-    final cubit = context.read<MarketplaceCubit>();
+    final cubit = context.read<MarketplaceBloc>();
     final applied = await showMarketplaceFiltersSheet(
       context: context,
       initial: cubit.state.query,
       catalog: cubit.state.filtersCatalog,
     );
     if (applied != null && mounted) {
-      await cubit.applyQuery(applied);
+      cubit.add(MarketplaceApplyQuery(applied));
     }
   }
 
@@ -86,6 +88,35 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
     final crossAxisCount = width >= 900 ? 3 : (width >= 600 ? 2 : 1);
 
     return Scaffold(
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.sm,
+            AppSpacing.lg,
+            AppSpacing.sm,
+          ),
+          child: TextField(
+            controller: _searchController,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (value) => context
+                .read<MarketplaceBloc>()
+                .add(MarketplaceSearch(value)),
+            decoration: InputDecoration(
+              hintText: 'Nombre, CIERVO ID o @usuario',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: () => context.read<MarketplaceBloc>().add(
+                  MarketplaceSearch(_searchController.text.trim()),
+                ),
+                icon: const Icon(Icons.arrow_forward),
+              ),
+              isDense: true,
+            ),
+          ),
+        ),
+      ),
       appBar: AppBar(
         title: const Text('Marketplace'),
         actions: [
@@ -104,121 +135,90 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
             onPressed: _openFilters,
             icon: Badge(
               isLabelVisible:
-                  context.watch<MarketplaceCubit>().state.query.activeCount > 0,
+                  context.watch<MarketplaceBloc>().state.query.activeCount > 0,
               label: Text(
-                '${context.watch<MarketplaceCubit>().state.query.activeCount}',
+                '${context.watch<MarketplaceBloc>().state.query.activeCount}',
               ),
               child: const Icon(Icons.tune_rounded),
             ),
           ),
         ],
       ),
-      body: BlocBuilder<MarketplaceCubit, MarketplaceState>(
+      body: BlocBuilder<MarketplaceBloc, MarketplaceState>(
         builder: (context, state) {
+          bool matches(MarketplacePromo promo) {
+            final raw = _searchController.text.trim().toLowerCase();
+            if (raw.isEmpty) return true;
+            final needle = raw.startsWith('@') ? raw.substring(1) : raw;
+            return promo.title.toLowerCase().contains(needle) ||
+                promo.businessName.toLowerCase().contains(needle) ||
+                '${promo.id}'.contains(needle) ||
+                '${promo.businessId}'.contains(needle);
+          }
+
+          List<MarketplacePromo> keep(List<MarketplacePromo> items) =>
+              items.where(matches).toList();
+          final highlights = keep(state.highlights);
+          final nearby = keep(state.nearby);
+          final cashback = keep(state.cashback);
+          final points = keep(state.points);
+          final popular = keep(state.popular);
+          final items = keep(state.items);
           return RefreshIndicator(
-            onRefresh: () => context.read<MarketplaceCubit>().initialize(),
+            onRefresh: () {
+              final bloc = context.read<MarketplaceBloc>();
+              final done = bloc.stream.firstWhere(
+                (next) =>
+                    next.status == MarketplaceStatus.loaded ||
+                    next.status == MarketplaceStatus.empty ||
+                    next.status == MarketplaceStatus.failure,
+              );
+              bloc.add(const MarketplaceInitialize());
+              return done;
+            },
             child: CustomScrollView(
               controller: _scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.lg,
-                      AppSpacing.sm,
-                      AppSpacing.lg,
-                      AppSpacing.md,
-                    ),
-                    child: Builder(
-                      builder: (context) {
-                        final scheme = Theme.of(context).colorScheme;
-                        return TextField(
-                          controller: _searchController,
-                          textInputAction: TextInputAction.search,
-                          style: TextStyle(color: scheme.onSurface),
-                          cursorColor: scheme.primary,
-                          onSubmitted: (value) =>
-                              context.read<MarketplaceCubit>().search(value),
-                          decoration: InputDecoration(
-                            hintText: 'Buscar promos, comercios…',
-                            hintStyle: TextStyle(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            prefixIcon: Icon(
-                              Icons.search,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            suffixIcon: IconButton(
-                              onPressed: () {
-                                final value = _searchController.text.trim();
-                                context.read<MarketplaceCubit>().search(value);
-                              },
-                              icon: Icon(
-                                Icons.arrow_forward,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                            filled: true,
-                            fillColor: scheme.surfaceContainerHighest,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide.none,
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(
-                                color: scheme.primary.withValues(alpha: 0.5),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-                if (state.highlights.isNotEmpty)
+                if (highlights.isNotEmpty)
                   _HorizontalSection(
                     title: 'Destacadas',
-                    items: state.highlights,
+                    items: highlights,
                     onTap: _openPromo,
                     onFavorite: (promo) =>
-                        context.read<MarketplaceCubit>().toggleFavorite(promo),
+                        context.read<MarketplaceBloc>().add(MarketplaceToggleFavorite(promo)),
                   ),
-                if (state.nearby.isNotEmpty)
+                if (nearby.isNotEmpty)
                   _HorizontalSection(
                     title: 'Cerca de ti',
-                    items: state.nearby,
+                    items: nearby,
                     onTap: _openPromo,
                     onFavorite: (promo) =>
-                        context.read<MarketplaceCubit>().toggleFavorite(promo),
+                        context.read<MarketplaceBloc>().add(MarketplaceToggleFavorite(promo)),
                   ),
-                if (state.cashback.isNotEmpty)
+                if (cashback.isNotEmpty)
                   _HorizontalSection(
                     title: 'Cashback',
-                    items: state.cashback,
+                    items: cashback,
                     onTap: _openPromo,
                     onFavorite: (promo) =>
-                        context.read<MarketplaceCubit>().toggleFavorite(promo),
+                        context.read<MarketplaceBloc>().add(MarketplaceToggleFavorite(promo)),
                   ),
-                if (state.points.isNotEmpty)
+                if (points.isNotEmpty)
                   _HorizontalSection(
                     title: 'Puntos',
-                    items: state.points,
+                    items: points,
                     onTap: _openPromo,
                     onFavorite: (promo) =>
-                        context.read<MarketplaceCubit>().toggleFavorite(promo),
+                        context.read<MarketplaceBloc>().add(MarketplaceToggleFavorite(promo)),
                   ),
-                if (state.popular.isNotEmpty)
+                if (popular.isNotEmpty)
                   _HorizontalSection(
                     title: 'Populares',
-                    items: state.popular,
+                    items: popular,
                     onTap: _openPromo,
                     onFavorite: (promo) =>
-                        context.read<MarketplaceCubit>().toggleFavorite(promo),
+                        context.read<MarketplaceBloc>().add(MarketplaceToggleFavorite(promo)),
                   ),
                 SliverToBoxAdapter(
                   child: Padding(
@@ -249,7 +249,7 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
                         title: 'No pudimos cargar el marketplace',
                         description: state.errorMessage ?? 'Intenta de nuevo.',
                         onRetry: () =>
-                            context.read<MarketplaceCubit>().initialize(),
+                            context.read<MarketplaceBloc>().add(const MarketplaceInitialize()),
                       ),
                     ),
                   )
@@ -264,7 +264,7 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
                         icon: Icons.storefront_outlined,
                         actionLabel: 'Limpiar filtros',
                         onAction: () =>
-                            context.read<MarketplaceCubit>().clearFilters(),
+                            context.read<MarketplaceBloc>().add(const MarketplaceClearFilters()),
                       ),
                     ),
                   )
@@ -285,7 +285,7 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
                       ),
                       delegate: SliverChildBuilderDelegate(
                         (context, index) {
-                          if (index >= state.items.length) {
+                          if (index >= items.length) {
                             return const Center(
                               child: Padding(
                                 padding: EdgeInsets.all(AppSpacing.md),
@@ -293,17 +293,16 @@ class _MarketplaceViewState extends State<_MarketplaceView> {
                               ),
                             );
                           }
-                          final promo = state.items[index];
+                          final promo = items[index];
                           return MarketplacePromoCard(
                             promo: promo,
                             onTap: () => _openPromo(promo),
                             onFavorite: () => context
-                                .read<MarketplaceCubit>()
-                                .toggleFavorite(promo),
+                                .read<MarketplaceBloc>()
+                                .add(MarketplaceToggleFavorite(promo)),
                           );
                         },
-                        childCount:
-                            state.items.length + (state.loadingMore ? 1 : 0),
+                        childCount: items.length + (state.loadingMore ? 1 : 0),
                       ),
                     ),
                   ),

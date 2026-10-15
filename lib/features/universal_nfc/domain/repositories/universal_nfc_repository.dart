@@ -19,6 +19,22 @@ abstract interface class UniversalNfcRepository {
 
   Future<Result<List<SavedPaymentMethod>>> paymentMethods();
 
+  Future<Result<SavedPaymentMethod>> registerPaymentMethod({
+    required String type,
+    String? cardToken,
+    String? brand,
+    String? last4,
+    int? expiryMonth,
+    int? expiryYear,
+    String? holderName,
+    bool setAsDefault = true,
+    String? idempotencyKey,
+  });
+
+  Future<Result<void>> setDefaultPaymentMethod(String methodId);
+
+  Future<Result<void>> deletePaymentMethod(String methodId);
+
   Future<Result<UniversalNfcPayment>> createIntent({
     required double amount,
     required String currency,

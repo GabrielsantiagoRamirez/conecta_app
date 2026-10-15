@@ -3,82 +3,36 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/result/result.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
-import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../loyalty/data/loyalty_repository.dart';
-import '../../../memberships/presentation/cubit/membership_cubit.dart';
+import '../../../memberships/presentation/bloc/membership_bloc.dart';
 import '../../../qr_wallet/presentation/pages/qr_wallet_page.dart';
 import '../../data/cashback_repository.dart';
+import '../bloc/cashback_bloc.dart';
 
-class CashbackPage extends StatefulWidget {
+class CashbackPage extends StatelessWidget {
   const CashbackPage({super.key});
 
   @override
-  State<CashbackPage> createState() => _CashbackPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => CashbackBloc(
+        getIt<CashbackRepository>(),
+        getIt<LoyaltyRepository>(),
+      )..add(const CashbackStarted()),
+      child: const _CashbackView(),
+    );
+  }
 }
 
-class _CashbackPageState extends State<CashbackPage> {
-  late Future<_CashbackState> _state;
-  bool _redeeming = false;
+class _CashbackView extends StatelessWidget {
+  const _CashbackView();
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  void _load() {
-    _state = _fetch();
-  }
-
-  Future<_CashbackState> _fetch() async {
-    final cashback = getIt<CashbackRepository>();
-    final loyalty = getIt<LoyaltyRepository>();
-
-    final results = await Future.wait([
-      loyalty.summary(),
-      cashback.pointsBalance(),
-      cashback.pointsHistory(),
-    ]);
-
-    final errors = <String>[];
-
-    final summary = (results[0] as Result<LoyaltySummary>).when(
-      success: (value) => value,
-      failure: (error) {
-        errors.add('Resumen: ${UserErrorMessage.from(error)}');
-        return null;
-      },
-    );
-
-    final balance = (results[1] as Result<PointsBalance>).when(
-      success: (value) => value,
-      failure: (error) {
-        errors.add('Balance: ${UserErrorMessage.from(error)}');
-        return null;
-      },
-    );
-
-    final history = (results[2] as Result<List<Map<String, dynamic>>>).when(
-      success: (value) => value,
-      failure: (_) => const <Map<String, dynamic>>[],
-    );
-
-    return _CashbackState(
-      summary: summary,
-      balance: balance,
-      history: history,
-      errors: errors,
-    );
-  }
-
-  Future<void> _redeem(int maxPoints) async {
+  Future<void> _redeem(BuildContext context, int maxPoints) async {
     final controller = TextEditingController();
     final noteController = TextEditingController();
     final points = await showDialog<int>(
@@ -126,99 +80,91 @@ class _CashbackPageState extends State<CashbackPage> {
     final noteText = noteController.text.trim();
     controller.dispose();
     noteController.dispose();
-    if (points == null || !mounted) return;
+    if (points == null || !context.mounted) return;
 
-    setState(() => _redeeming = true);
-    final result = await getIt<CashbackRepository>().redeemPoints(
-      points: points,
-      note: noteText.isEmpty ? null : noteText,
-    );
-    if (!mounted) return;
-    setState(() => _redeeming = false);
-
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Canjeaste $points puntos.')));
-        setState(_load);
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    context.read<CashbackBloc>().add(
+      CashbackRedeem(points: points, note: noteText.isEmpty ? null : noteText),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Cashback y puntos')),
-    body: FutureBuilder<_CashbackState>(
-      future: _state,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoLoadingState(itemCount: 4);
-        }
-        if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: CiervoErrorState(
-              title: 'No pudimos cargar cashback',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(_load),
-            ),
+  Widget build(BuildContext context) {
+    return BlocConsumer<CashbackBloc, CashbackState>(
+      listenWhen: (previous, current) => previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        final loading =
+            state.status == CashbackStatus.initial ||
+            state.status == CashbackStatus.loading;
+        if (loading && state.summary == null && state.balance == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Cashback y puntos')),
+            body: const CiervoLoadingState(itemCount: 4),
           );
         }
-        final state = snapshot.data ?? _CashbackState.empty();
         final redeemable =
             state.summary?.pointsAvailable ?? state.balance?.balance ?? 0;
-        return RefreshIndicator(
-          onRefresh: () async => setState(_load),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              _LoyaltySummaryCard(summary: state.summary),
-              const SizedBox(height: AppSpacing.md),
-              _PointsBalanceCard(balance: state.balance),
-              const SizedBox(height: AppSpacing.md),
-              if (redeemable > 0) ...[
-                CiervoButton(
-                  label: 'Canjear puntos',
-                  icon: Icons.redeem_outlined,
-                  state: _redeeming
-                      ? CiervoButtonState.loading
-                      : CiervoButtonState.normal,
-                  onPressed: _redeeming ? null : () => _redeem(redeemable),
-                ),
+        return Scaffold(
+          appBar: AppBar(title: const Text('Cashback y puntos')),
+          body: RefreshIndicator(
+            onRefresh: () async => context.read<CashbackBloc>().add(
+              const CashbackStarted(),
+            ),
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                _LoyaltySummaryCard(summary: state.summary),
                 const SizedBox(height: AppSpacing.md),
-              ],
-              const _PlanBenefitSummary(),
-              const SizedBox(height: AppSpacing.md),
-              _HistoryList(history: state.history),
-              const SizedBox(height: AppSpacing.md),
-              FilledButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const QrWalletPage()),
-                ),
-                icon: const Icon(Icons.card_giftcard_outlined),
-                label: const Text('Ver beneficios disponibles'),
-              ),
-              if (state.errors.isNotEmpty) ...[
+                _PointsBalanceCard(balance: state.balance),
                 const SizedBox(height: AppSpacing.md),
-                CiervoCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: state.errors.map(Text.new).toList(),
+                if (redeemable > 0) ...[
+                  CiervoButton(
+                    label: 'Canjear puntos',
+                    icon: Icons.redeem_outlined,
+                    state: state.redeeming
+                        ? CiervoButtonState.loading
+                        : CiervoButtonState.normal,
+                    onPressed: state.redeeming
+                        ? null
+                        : () => _redeem(context, redeemable),
                   ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
+                const _PlanBenefitSummary(),
+                const SizedBox(height: AppSpacing.md),
+                _HistoryList(history: state.history),
+                const SizedBox(height: AppSpacing.md),
+                FilledButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const QrWalletPage(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.card_giftcard_outlined),
+                  label: const Text('Ver beneficios disponibles'),
                 ),
+                if (state.errors.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  CiervoCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: state.errors.map(Text.new).toList(),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         );
       },
-    ),
-  );
+    );
+  }
 }
 
 class _LoyaltySummaryCard extends StatelessWidget {
@@ -353,7 +299,7 @@ class _PlanBenefitSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final membership = context.watch<MembershipCubit>().state;
+    final membership = context.watch<MembershipBloc>().state;
     final planName = membership.isLoaded ? membership.planName : 'tu plan';
     final pointsLimit = membership.limits['points.multiplier'];
     final cashbackLimit =
@@ -432,23 +378,3 @@ class _HistoryList extends StatelessWidget {
   }
 }
 
-class _CashbackState {
-  const _CashbackState({
-    required this.summary,
-    required this.balance,
-    required this.history,
-    required this.errors,
-  });
-
-  factory _CashbackState.empty() => const _CashbackState(
-    summary: null,
-    balance: null,
-    history: [],
-    errors: [],
-  );
-
-  final LoyaltySummary? summary;
-  final PointsBalance? balance;
-  final List<Map<String, dynamic>> history;
-  final List<String> errors;
-}

@@ -1,6 +1,7 @@
 // ignore_for_file: unnecessary_underscores
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/di/service_locator.dart';
@@ -15,8 +16,9 @@ import '../../../media/presentation/authenticated_media_image.dart';
 import '../../../place_detail/presentation/pages/place_detail_page.dart';
 import '../../domain/entities/paid_campaign.dart';
 import '../../domain/repositories/campaigns_repository.dart';
+import '../bloc/paid_campaign_bloc.dart';
 
-class PaidCampaignBannerSection extends StatefulWidget {
+class PaidCampaignBannerSection extends StatelessWidget {
   const PaidCampaignBannerSection({
     this.country,
     this.city,
@@ -31,20 +33,59 @@ class PaidCampaignBannerSection extends StatefulWidget {
   final String? compactTitle;
 
   @override
-  State<PaidCampaignBannerSection> createState() =>
-      _PaidCampaignBannerSectionState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => PaidCampaignBloc(
+        getIt<CampaignsRepository>(),
+        getIt<LocationService>(),
+      )..add(
+        PaidCampaignLoad(
+          country: country,
+          city: city,
+          businessId: businessId,
+        ),
+      ),
+      child: _PaidCampaignBannerView(
+        country: country,
+        city: city,
+        businessId: businessId,
+        compactTitle: compactTitle,
+      ),
+    );
+  }
 }
 
-class _PaidCampaignBannerSectionState extends State<PaidCampaignBannerSection> {
-  late Future<List<PaidCampaign>> _campaigns;
-  final _viewed = <String>{};
+class _PaidCampaignBannerView extends StatefulWidget {
+  const _PaidCampaignBannerView({
+    this.country,
+    this.city,
+    this.businessId,
+    this.compactTitle,
+  });
+
+  final String? country;
+  final String? city;
+  final String? businessId;
+  final String? compactTitle;
+
+  @override
+  State<_PaidCampaignBannerView> createState() =>
+      _PaidCampaignBannerViewState();
+}
+
+class _PaidCampaignBannerViewState extends State<_PaidCampaignBannerView> {
   late VoidCallback _onExternalRefresh;
 
   @override
   void initState() {
     super.initState();
-    _campaigns = _load();
-    _onExternalRefresh = () => setState(() => _campaigns = _load());
+    _onExternalRefresh = () => context.read<PaidCampaignBloc>().add(
+      PaidCampaignLoad(
+        country: widget.country,
+        city: widget.city,
+        businessId: widget.businessId,
+      ),
+    );
     HomeFeedRefresh.instance.addListener(_onExternalRefresh);
   }
 
@@ -54,46 +95,14 @@ class _PaidCampaignBannerSectionState extends State<PaidCampaignBannerSection> {
     super.dispose();
   }
 
-  Future<List<PaidCampaign>> _load() async {
-    double? lat;
-    double? lng;
-    try {
-      final location = await getIt<LocationService>().currentLocation();
-      lat = location.latitude;
-      lng = location.longitude;
-    } catch (_) {}
-
-    final result = await getIt<CampaignsRepository>().active(
-      CampaignFilters(
-        country: widget.country,
-        city: widget.city,
-        businessId: widget.businessId,
-        nearLat: lat,
-        nearLng: lng,
-        radiusKm: lat == null ? null : 25,
-        pageSize: widget.businessId == null ? 8 : 4,
-      ),
-    );
-    final items = result.when(
-      success: (value) => value.where((c) => c.isActive).toList(),
-      failure: (_) => const <PaidCampaign>[],
-    );
-    for (final campaign in items) {
-      if (_viewed.add(campaign.id)) {
-        getIt<CampaignsRepository>().registerView(campaign.id);
-      }
-    }
-    return items;
-  }
-
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<PaidCampaign>>(
-    future: _campaigns,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
+  Widget build(BuildContext context) =>
+      BlocBuilder<PaidCampaignBloc, PaidCampaignState>(
+    builder: (context, state) {
+      if (state.loading) {
         return const SizedBox.shrink();
       }
-      final items = snapshot.data ?? const [];
+      final items = state.campaigns;
       if (items.isEmpty) return const SizedBox.shrink();
 
       final title = widget.compactTitle ?? 'Campañas destacadas';
@@ -120,8 +129,7 @@ class _PaidCampaignBannerSectionState extends State<PaidCampaignBannerSection> {
   );
 
   Future<void> _open(BuildContext context, PaidCampaign campaign) async {
-    await getIt<CampaignsRepository>().registerClick(campaign.id);
-    if (!context.mounted) return;
+    context.read<PaidCampaignBloc>().add(PaidCampaignOpen(campaign.id));
 
     // Banner → productos/promos del establecimiento en Marketplace.
     final businessId = int.tryParse(campaign.businessId ?? '');
@@ -198,6 +206,29 @@ class _CampaignBanner extends StatelessWidget {
               else
                 const ColoredBox(color: AppColors.surfaceHigh),
               ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
+              if ((campaign.promotionId ?? '').isNotEmpty ||
+                  (campaign.bonusId ?? '').isNotEmpty)
+                const Positioned(
+                  top: 12,
+                  right: 12,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFFE8B931),
+                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      child: Text(
+                        'Promo vigente',
+                        style: TextStyle(
+                          color: Color(0xFF111111),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: Column(

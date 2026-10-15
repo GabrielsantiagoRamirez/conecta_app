@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/firebase/firebase_auth_service.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../auth/domain/repositories/auth_repository.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
-import '../cubit/profile_cubit.dart';
+import '../../domain/repositories/profile_repository.dart';
+import '../../../wallet/domain/repositories/wallet_repository.dart';
+import '../bloc/profile_bloc.dart';
 
 Future<void> showPhoneVerificationSheet(
   BuildContext context, {
@@ -19,15 +18,33 @@ Future<void> showPhoneVerificationSheet(
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: Theme.of(context).colorScheme.surface,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(
-        left: AppSpacing.lg,
-        right: AppSpacing.lg,
-        top: AppSpacing.sm,
-        bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.lg,
-      ),
-      child: _PhoneVerificationSheet(phone: phone),
-    ),
+    builder: (ctx) {
+      ProfileBloc? existing;
+      try {
+        existing = BlocProvider.of<ProfileBloc>(context, listen: false);
+      } catch (_) {
+        existing = null;
+      }
+      final sheet = Padding(
+        padding: EdgeInsets.only(
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+          top: AppSpacing.sm,
+          bottom: MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.lg,
+        ),
+        child: _PhoneVerificationSheet(phone: phone),
+      );
+      if (existing != null) {
+        return BlocProvider.value(value: existing, child: sheet);
+      }
+      return BlocProvider(
+        create: (_) => ProfileBloc(
+          getIt<ProfileRepository>(),
+          getIt<WalletRepository>(),
+        ),
+        child: sheet,
+      );
+    },
   );
 }
 
@@ -51,58 +68,22 @@ class _PhoneVerificationSheetState extends State<_PhoneVerificationSheet> {
       _syncing = true;
       _message = null;
     });
-    try {
-      final firebase = getIt<FirebaseAuthService>();
-      if (!firebase.isSignedIn) {
-        setState(() {
-          _syncing = false;
-          _isSuccess = false;
-          _message =
-              'Inicia sesión con tu número para confirmar la verificación.';
-        });
-        return;
-      }
-      final token = await firebase.freshIdToken();
-      final result = await getIt<AuthRepository>().firebaseSyncVerification(
-        firebaseIdToken: token,
+    final bloc = context.read<ProfileBloc>();
+    await bloc.run(ProfileConfirmPhone());
+    if (!mounted) return;
+    final next = bloc.state;
+    setState(() => _syncing = false);
+    if (next.phoneConfirmSuccess || next.profile?.phoneVerified == true) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Teléfono verificado correctamente.')),
       );
-      if (!mounted) return;
-      await result.when(
-        success: (_) async {
-          await context.read<ProfileCubit>().loadProfile();
-        },
-        failure: (error) async {
-          setState(() {
-            _syncing = false;
-            _isSuccess = false;
-            _message = UserErrorMessage.from(error);
-          });
-        },
-      );
-      if (!mounted) return;
-      setState(() => _syncing = false);
-      final verified =
-          context.read<ProfileCubit>().state.profile?.phoneVerified == true;
-      if (verified) {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Teléfono verificado correctamente.')),
-        );
-        return;
-      }
-      setState(() {
-        _isSuccess = false;
-        _message =
-            'Aún no pudimos confirmar el teléfono. Cierra sesión, vuelve a entrar con SMS e intenta de nuevo.';
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _syncing = false;
-        _isSuccess = false;
-        _message = UserErrorMessage.from(error);
-      });
+      return;
     }
+    setState(() {
+      _isSuccess = false;
+      _message = next.phoneConfirmMessage;
+    });
   }
 
   @override

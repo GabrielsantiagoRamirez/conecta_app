@@ -11,8 +11,8 @@ import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../domain/repositories/family_payments_repository.dart';
-import '../cubit/family_payment_methods_cubit.dart';
-import '../cubit/family_payment_methods_state.dart';
+import '../bloc/family_payment_methods_bloc.dart';
+import '../bloc/family_payment_methods_state.dart';
 import '../../domain/entities/family_payment_card.dart';
 import '../widgets/family_payment_card_tile.dart';
 import 'add_family_card_page.dart';
@@ -25,7 +25,8 @@ class FamilyPaymentMethodsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) =>
-          FamilyPaymentMethodsCubit(getIt<FamilyPaymentsRepository>())..load(),
+          FamilyPaymentMethodsBloc(getIt<FamilyPaymentsRepository>())
+            ..add(FamilyPaymentMethodsLoad()),
       child: const _FamilyPaymentMethodsView(),
     );
   }
@@ -36,7 +37,7 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<FamilyPaymentMethodsCubit, FamilyPaymentMethodsState>(
+    return BlocConsumer<FamilyPaymentMethodsBloc, FamilyPaymentMethodsState>(
       listener: (context, state) {
         final message = state.errorMessage ?? state.successMessage;
         if (message != null) {
@@ -50,7 +51,7 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
           appBar: AppBar(title: const Text('Métodos de pago')),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () async {
-              final cubit = context.read<FamilyPaymentMethodsCubit>();
+              final cubit = context.read<FamilyPaymentMethodsBloc>();
               final added = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
                   builder: (_) => AddFamilyCardPage(cubit: cubit),
@@ -58,7 +59,7 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
               );
               if (!context.mounted) return;
               if (added == true) {
-                await cubit.load();
+                await cubit.run(FamilyPaymentMethodsLoad());
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text(
@@ -72,7 +73,9 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
             label: const Text('Agregar tarjeta'),
           ),
           body: RefreshIndicator(
-            onRefresh: context.read<FamilyPaymentMethodsCubit>().load,
+            onRefresh: () => context.read<FamilyPaymentMethodsBloc>().run(
+              FamilyPaymentMethodsLoad(),
+            ),
             child: ListView(
               padding: pagePaddingOf(context),
               physics: const AlwaysScrollableScrollPhysics(),
@@ -89,7 +92,11 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                   CiervoErrorState(
                     title: 'No pudimos cargar tus tarjetas',
                     description: state.errorMessage ?? 'Intenta nuevamente.',
-                    onRetry: context.read<FamilyPaymentMethodsCubit>().load,
+                    onRetry: () {
+                      context.read<FamilyPaymentMethodsBloc>().add(
+                        FamilyPaymentMethodsLoad(),
+                      );
+                    },
                   )
                 else if (state.cards.isEmpty)
                   const CiervoEmptyState(
@@ -125,8 +132,12 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                                     onPressed: state.actionCardId == card.id
                                         ? null
                                         : () => context
-                                              .read<FamilyPaymentMethodsCubit>()
-                                              .setPrimary(card.id),
+                                              .read<FamilyPaymentMethodsBloc>()
+                                              .add(
+                                                FamilyPaymentMethodsSetPrimary(
+                                                  card.id,
+                                                ),
+                                              ),
                                     child: const Text('Principal'),
                                   ),
                                 if (!card.isBackup)
@@ -134,8 +145,12 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                                     onPressed: state.actionCardId == card.id
                                         ? null
                                         : () => context
-                                              .read<FamilyPaymentMethodsCubit>()
-                                              .setBackup(card.id),
+                                              .read<FamilyPaymentMethodsBloc>()
+                                              .add(
+                                                FamilyPaymentMethodsSetBackup(
+                                                  card.id,
+                                                ),
+                                              ),
                                     child: const Text('Respaldo'),
                                   ),
                                 OutlinedButton(
@@ -143,9 +158,7 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                                       ? null
                                       : () async {
                                           final cubit = context
-                                              .read<
-                                                FamilyPaymentMethodsCubit
-                                              >();
+                                              .read<FamilyPaymentMethodsBloc>();
                                           final updated =
                                               await Navigator.of(
                                                 context,
@@ -163,7 +176,9 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                                               );
                                           if (updated == true &&
                                               context.mounted) {
-                                            await cubit.load();
+                                            await cubit.run(
+                                              FamilyPaymentMethodsLoad(),
+                                            );
                                           }
                                         },
                                   child: const Text('Editar alias'),
@@ -173,13 +188,19 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
                                       ? null
                                       : () {
                                           final cubit = context
-                                              .read<
-                                                FamilyPaymentMethodsCubit
-                                              >();
+                                              .read<FamilyPaymentMethodsBloc>();
                                           if (card.isFrozen) {
-                                            cubit.unfreeze(card.id);
+                                            cubit.add(
+                                              FamilyPaymentMethodsUnfreeze(
+                                                card.id,
+                                              ),
+                                            );
                                           } else {
-                                            cubit.freeze(card.id);
+                                            cubit.add(
+                                              FamilyPaymentMethodsFreeze(
+                                                card.id,
+                                              ),
+                                            );
                                           }
                                         },
                                   child: Text(
@@ -248,7 +269,7 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
       ),
     );
     if (!context.mounted || action == null) return;
-    final cubit = context.read<FamilyPaymentMethodsCubit>();
+    final cubit = context.read<FamilyPaymentMethodsBloc>();
     switch (action) {
       case 'alias':
         final updated = await Navigator.of(context).push<bool>(
@@ -259,16 +280,16 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
             ),
           ),
         );
-        if (updated == true) await cubit.load();
+        if (updated == true) await cubit.run(FamilyPaymentMethodsLoad());
       case 'primary':
-        await cubit.setPrimary(card.id);
+        await cubit.run(FamilyPaymentMethodsSetPrimary(card.id));
       case 'backup':
-        await cubit.setBackup(card.id);
+        await cubit.run(FamilyPaymentMethodsSetBackup(card.id));
       case 'freeze':
         if (card.isFrozen) {
-          await cubit.unfreeze(card.id);
+          await cubit.run(FamilyPaymentMethodsUnfreeze(card.id));
         } else {
-          await cubit.freeze(card.id);
+          await cubit.run(FamilyPaymentMethodsFreeze(card.id));
         }
       case 'delete':
         final confirmed = await showDialog<bool>(
@@ -290,7 +311,9 @@ class _FamilyPaymentMethodsView extends StatelessWidget {
             ],
           ),
         );
-        if (confirmed == true) await cubit.deleteCard(card.id);
+        if (confirmed == true) {
+          await cubit.run(FamilyPaymentMethodsDeleteCard(card.id));
+        }
     }
   }
 }

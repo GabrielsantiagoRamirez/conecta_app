@@ -12,16 +12,33 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   @override
   Future<Result<List<AppNotification>>> notifications({
     String? category,
+    String? inboxGroup,
     String? type,
     bool? isRead,
   }) async {
     try {
       final items = await _remoteDataSource.notifications(
         category: category,
+        inboxGroup: inboxGroup,
         type: type,
         isRead: isRead,
       );
       return Success(items.map((item) => item.toDomain()).toList());
+    } catch (error) {
+      return Failure(ErrorMapper.fromObject(error));
+    }
+  }
+
+  @override
+  Future<Result<AppNotification>> notification(
+    String id, {
+    bool markRead = true,
+  }) async {
+    try {
+      return Success(
+        (await _remoteDataSource.notification(id, markRead: markRead))
+            .toDomain(),
+      );
     } catch (error) {
       return Failure(ErrorMapper.fromObject(error));
     }

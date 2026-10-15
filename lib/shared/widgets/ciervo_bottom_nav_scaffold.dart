@@ -7,7 +7,7 @@ import '../../core/utils/keyboard_utils.dart';
 import '../../features/chat/presentation/pages/chat_inbox_page.dart';
 import '../../features/home/presentation/pages/home_page.dart';
 import '../../features/notifications/domain/entities/notification_badges.dart';
-import '../../features/notifications/presentation/cubit/notification_badges_cubit.dart';
+import '../../features/notifications/presentation/bloc/notification_badges_bloc.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/qr_hub/presentation/pages/qr_hub_page.dart';
 import '../../features/reservations/presentation/pages/reservations_page.dart';
@@ -42,7 +42,7 @@ class _CiervoBottomNavScaffoldState extends State<CiervoBottomNavScaffold> {
   @override
   void initState() {
     super.initState();
-    context.read<NotificationBadgesCubit>().refresh();
+    context.read<NotificationBadgesBloc>().add(const NotificationBadgesRefresh());
   }
 
   void _selectTab(int index) {
@@ -58,7 +58,9 @@ class _CiervoBottomNavScaffoldState extends State<CiervoBottomNavScaffold> {
       _tabHistory.add(index);
       _selectedIndex = index;
     });
-    context.read<NotificationBadgesCubit>().refresh(force: index == _chatIndex);
+    context.read<NotificationBadgesBloc>().add(
+      NotificationBadgesRefresh(force: index == _chatIndex),
+    );
   }
 
   bool get _canPopTabHistory => _tabHistory.length > 1 || _selectedIndex != 0;
@@ -84,7 +86,7 @@ class _CiervoBottomNavScaffoldState extends State<CiervoBottomNavScaffold> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<NotificationBadgesCubit, NotificationBadges>(
+    return BlocBuilder<NotificationBadgesBloc, NotificationBadges>(
       builder: (context, badges) {
         return PopScope(
           canPop: !_canPopTabHistory,
@@ -241,7 +243,7 @@ class _CiervoNavItem extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.all(Radius.circular(AppRadii.controlPx)),
           splashColor: scheme.primary.withValues(alpha: 0.12),
           highlightColor: scheme.primary.withValues(alpha: 0.06),
           child: AnimatedContainer(
@@ -253,7 +255,7 @@ class _CiervoNavItem extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: backgroundColor,
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.all(Radius.circular(AppRadii.controlPx)),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,

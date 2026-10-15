@@ -25,6 +25,13 @@ abstract final class RouteAccessPolicy {
         normalized == '/business/nfc') {
       return {AppRouteRole.business, AppRouteRole.admin}.contains(role);
     }
+    if (normalized == '/business/point') {
+      return {
+        AppRouteRole.business,
+        AppRouteRole.admin,
+        AppRouteRole.staff,
+      }.contains(role);
+    }
     if (normalized == '/master/payment-requests' ||
         normalized.startsWith('/master/kids/')) {
       return role == AppRouteRole.client;
@@ -47,10 +54,6 @@ abstract final class RouteAccessPolicy {
     }
     if (normalized == '/kids-v2/qr') {
       return role == AppRouteRole.kid;
-    }
-    if (normalized == '/move/driver' ||
-        normalized.startsWith('/move/driver/')) {
-      return role == AppRouteRole.client && isExplicitClient;
     }
     if (normalized == '/movies' ||
         normalized.startsWith('/movies/') ||

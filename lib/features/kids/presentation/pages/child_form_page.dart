@@ -13,8 +13,8 @@ import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/entities/child_profile.dart';
 import '../../domain/repositories/kids_repository.dart';
-import '../cubit/kids_cubit.dart';
-import '../cubit/kids_state.dart';
+import '../bloc/kids_bloc.dart';
+import '../bloc/kids_state.dart';
 
 class ChildFormPage extends StatelessWidget {
   const ChildFormPage({this.child, super.key});
@@ -24,7 +24,7 @@ class ChildFormPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => KidsCubit(getIt<KidsRepository>()),
+      create: (_) => KidsBloc(getIt<KidsRepository>()),
       child: _ChildFormView(child: child),
     );
   }
@@ -117,7 +117,7 @@ class _ChildFormViewState extends State<_ChildFormView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<KidsCubit, KidsState>(
+    return BlocConsumer<KidsBloc, KidsState>(
       listenWhen: (previous, current) => previous.status != current.status,
       listener: (context, state) async {
         if (state.status == KidsStatus.saved) {
@@ -213,15 +213,11 @@ class _ChildFormViewState extends State<_ChildFormView> {
                           prefixIcon: Icon(Icons.badge_outlined),
                         ),
                         items: _documents[_countryCode],
-                        validator: (value) => value == null
-                            ? 'Selecciona el tipo de documento.'
-                            : null,
                         onChanged: (value) => _documentType = value,
                       ),
                       _textField(
                         _documentNumber,
-                        'Número de documento',
-                        required: true,
+                        'Número de documento (opcional)',
                         topSpacing: true,
                       ),
                       _textField(
@@ -335,19 +331,22 @@ class _ChildFormViewState extends State<_ChildFormView> {
     final date = _birthDate!;
     final isoDate =
         '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-    final error = await context.read<KidsCubit>().saveChild(
-      childId: widget.child?.id,
-      data: {
-        'firstName': _firstName.text.trim(),
-        'lastName': _lastName.text.trim(),
-        'birthDate': isoDate,
-        'relationshipType': _relationshipType,
-        'documentType': _documentType,
-        'documentNumber': _documentNumber.text.trim(),
-        'medicalNotes': _medicalNotes.text.trim(),
-        'isPrimaryGuardian': _isPrimaryGuardian,
-        'countryCode': _countryCode,
-      },
+    final error = await context.read<KidsBloc>().runFor<Object?>(
+      KidsSaveChild(
+        childId: widget.child?.id,
+        data: {
+          'firstName': _firstName.text.trim(),
+          'lastName': _lastName.text.trim(),
+          'birthDate': isoDate,
+          'relationshipType': _relationshipType,
+          if (_documentType != null) 'documentType': _documentType,
+          if (_documentNumber.text.trim().isNotEmpty)
+            'documentNumber': _documentNumber.text.trim(),
+          if (_medicalNotes.text.trim().isNotEmpty)
+            'medicalNotes': _medicalNotes.text.trim(),
+          'isPrimaryGuardian': _isPrimaryGuardian,
+        },
+      ),
     );
     if (error != null && mounted) {
       if (!await handlePlanLimitError(context, error)) {

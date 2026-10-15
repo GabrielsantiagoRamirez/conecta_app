@@ -1,9 +1,9 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -16,108 +16,44 @@ import '../../../family_payments/data/dtos/family_payment_dtos.dart';
 import '../../../family_payments/presentation/pages/family_payment_navigation.dart';
 import '../../../receipts/domain/entities/action_confirmation.dart';
 import '../../../receipts/presentation/pages/action_confirmation_page.dart';
-import '../../domain/entities/child_profile.dart';
 import '../../domain/repositories/kids_repository.dart';
+import '../bloc/child_business_payment_bloc.dart';
 
-class ChildBusinessPaymentPage extends StatefulWidget {
+class ChildBusinessPaymentPage extends StatelessWidget {
   const ChildBusinessPaymentPage({required this.childId, super.key});
 
   final String childId;
 
   @override
-  State<ChildBusinessPaymentPage> createState() =>
-      _ChildBusinessPaymentPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => ChildBusinessPaymentBloc(
+        getIt<KidsRepository>(),
+        childId: childId,
+      )..add(ChildBusinessPaymentStarted()),
+      child: const _ChildBusinessPaymentView(),
+    );
+  }
 }
 
-class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
-  final _repository = getIt<KidsRepository>();
-  final _amountController = TextEditingController();
+class _ChildBusinessPaymentView extends StatefulWidget {
+  const _ChildBusinessPaymentView();
 
-  ChildProfile? _child;
-  List<Map<String, dynamic>> _businesses = const [];
-  List<Map<String, dynamic>> _cards = const [];
-  Map<String, dynamic>? _limits;
-  Map<String, dynamic>? _wallet;
+  @override
+  State<_ChildBusinessPaymentView> createState() =>
+      _ChildBusinessPaymentViewState();
+}
+
+class _ChildBusinessPaymentViewState extends State<_ChildBusinessPaymentView> {
+  final _amountController = TextEditingController();
   String? _selectedBusinessId;
   String? _selectedCardId;
-  bool _loading = true;
-  bool _paying = false;
-  String? _error;
+  int _seenEffectId = 0;
 
   @override
   void dispose() {
     _amountController.dispose();
     super.dispose();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final childResult = await _repository.child(widget.childId);
-    final businessesResult = await _repository.allowedBusinesses(
-      widget.childId,
-    );
-    final limitsResult = await _repository.spendingLimits(widget.childId);
-    final walletResult = await _repository.childWallet(widget.childId);
-    final cardsResult = await _repository.childWalletCards(widget.childId);
-
-    if (!mounted) return;
-
-    String? error;
-    childResult.when(
-      success: (value) => _child = value,
-      failure: (e) => error = UserErrorMessage.from(e),
-    );
-    businessesResult.when(
-      success: (items) {
-        _businesses = items
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .where(_isAllowedBusiness)
-            .toList();
-      },
-      failure: (e) => error ??= UserErrorMessage.from(e),
-    );
-    limitsResult.when(
-      success: (value) => _limits = value,
-      failure: (e) => error ??= UserErrorMessage.from(e),
-    );
-    walletResult.when(
-      success: (value) => _wallet = value,
-      failure: (e) => error ??= UserErrorMessage.from(e),
-    );
-    cardsResult.when(
-      success: (items) {
-        _cards = items
-            .whereType<Map>()
-            .map((item) => Map<String, dynamic>.from(item))
-            .toList();
-        _selectedCardId ??= _primaryCardId(_cards);
-      },
-      failure: (e) => error ??= UserErrorMessage.from(e),
-    );
-    _selectedBusinessId ??= _businesses.isNotEmpty
-        ? _businessId(_businesses.first)
-        : null;
-
-    setState(() {
-      _loading = false;
-      _error = error;
-    });
-  }
-
-  bool _isAllowedBusiness(Map<String, dynamic> item) {
-    final allowed = item['isAllowed'];
-    if (allowed is bool) return allowed;
-    return true;
   }
 
   String _businessId(Map<String, dynamic> item) =>
@@ -136,36 +72,58 @@ class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
     return (cards.first['id'] ?? cards.first['cardId']).toString();
   }
 
-  Map<String, dynamic>? get _selectedCard {
-    if (_selectedCardId == null) return null;
-    for (final card in _cards) {
-      if ('${card['id'] ?? card['cardId']}' == _selectedCardId) return card;
+  String? _resolveBusinessId(ChildBusinessPaymentState state) =>
+      _selectedBusinessId ??
+      (state.businesses.isNotEmpty
+          ? _businessId(state.businesses.first)
+          : null);
+
+  String? _resolveCardId(ChildBusinessPaymentState state) =>
+      _selectedCardId ?? _primaryCardId(state.cards);
+
+  Map<String, dynamic>? _selectedCard(
+    ChildBusinessPaymentState state,
+    String? cardId,
+  ) {
+    if (cardId == null) return null;
+    for (final card in state.cards) {
+      if ('${card['id'] ?? card['cardId']}' == cardId) return card;
     }
     return null;
   }
 
-  double get _availableBalance {
-    final card = _selectedCard;
+  double _availableBalance(ChildBusinessPaymentState state, String? cardId) {
+    final card = _selectedCard(state, cardId);
     if (card != null) {
       return _num(card['availableBalance'] ?? card['balance']);
     }
-    return _num(_wallet?['availableBalance'] ?? _wallet?['balance']);
+    return _num(state.wallet?['availableBalance'] ?? state.wallet?['balance']);
   }
 
-  String? _validatePayment(double amount) {
-    if (_selectedBusinessId == null || _selectedBusinessId!.isEmpty) {
+  String? _validatePayment(
+    ChildBusinessPaymentState state,
+    double amount,
+    String? businessId,
+    String? cardId,
+  ) {
+    if (businessId == null || businessId.isEmpty) {
       return 'Selecciona un comercio permitido.';
     }
     if (amount <= 0) return 'Ingresa un monto valido.';
-    if (_businesses.every((b) => _businessId(b) != _selectedBusinessId)) {
+    if (state.businesses.every((item) => _businessId(item) != businessId)) {
       return 'Este comercio no esta permitido para el menor.';
     }
-    if (_availableBalance < amount) {
-      return 'Saldo disponible insuficiente (COP ${_availableBalance.toStringAsFixed(0)}).';
+    final available = _availableBalance(state, cardId);
+    if (available < amount) {
+      return 'Saldo disponible insuficiente (COP ${available.toStringAsFixed(0)}).';
     }
-    final daily = _num(_limits?['dailyLimit'] ?? _limits?['daily']);
-    final weekly = _num(_limits?['weeklyLimit'] ?? _limits?['weekly']);
-    final monthly = _num(_limits?['monthlyLimit'] ?? _limits?['monthly']);
+    final daily = _num(state.limits?['dailyLimit'] ?? state.limits?['daily']);
+    final weekly = _num(
+      state.limits?['weeklyLimit'] ?? state.limits?['weekly'],
+    );
+    final monthly = _num(
+      state.limits?['monthlyLimit'] ?? state.limits?['monthly'],
+    );
     if (daily > 0 && amount > daily) {
       return 'Supera el limite diario (COP ${daily.toStringAsFixed(0)}).';
     }
@@ -178,7 +136,9 @@ class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
     return null;
   }
 
-  Future<void> _pay() async {
+  Future<void> _pay(ChildBusinessPaymentState state) async {
+    final businessId = _resolveBusinessId(state);
+    final cardId = _resolveCardId(state);
     final amount = double.tryParse(
       _amountController.text.trim().replaceAll(',', '.'),
     );
@@ -188,7 +148,7 @@ class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
       ).showSnackBar(const SnackBar(content: Text('Ingresa un monto valido.')));
       return;
     }
-    final validation = _validatePayment(amount);
+    final validation = _validatePayment(state, amount, businessId, cardId);
     if (validation != null) {
       ScaffoldMessenger.of(
         context,
@@ -196,11 +156,11 @@ class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
       return;
     }
 
-    final business = _businesses.firstWhere(
-      (item) => _businessId(item) == _selectedBusinessId,
+    final business = state.businesses.firstWhere(
+      (item) => _businessId(item) == businessId,
     );
     final businessName = _businessName(business);
-    final childName = _child?.fullName ?? 'Menor';
+    final childName = state.child?.fullName ?? 'Menor';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -222,264 +182,324 @@ class _ChildBusinessPaymentPageState extends State<ChildBusinessPaymentPage> {
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _paying = true);
-    final idempotencyKey =
-        'kids-pay-${widget.childId}-$_selectedBusinessId-${DateTime.now().microsecondsSinceEpoch}';
-    final result = await _repository.payKidsBusiness(
-      childProfileId: widget.childId,
-      businessId: _selectedBusinessId!,
-      amount: amount,
-      walletCardId: _selectedCardId,
-      idempotencyKey: idempotencyKey,
+    context.read<ChildBusinessPaymentBloc>().add(
+      ChildBusinessPaymentPay(
+        businessId: businessId!,
+        amount: amount,
+        walletCardId: cardId,
+        businessName: businessName,
+        childName: childName,
+      ),
     );
-    if (!mounted) return;
-    setState(() => _paying = false);
+  }
 
-    await result.when(
-      success: (payload) async {
-        final detail = FamilyPaymentRecordDto.fromJson(
-          payload,
-        ).toDetailDomain();
-        if (detail.usedParentCard) {
-          await showFamilyPaymentResultDialog(context, payment: detail);
-          if (mounted) _load();
-          return;
-        }
-        final confirmation = ActionConfirmation.fromJson(
-          payload,
-          fallbackTitle: 'Pago Kids confirmado',
-          fallbackCode:
-              payload['paymentId']?.toString() ??
-              payload['transactionId']?.toString() ??
-              payload['id']?.toString(),
-        );
-        final userCode =
-            confirmation.userCiervoCode ?? await resolveCurrentCiervoUserCode();
-        if (!mounted) return;
-        await showCiervoPaymentReceipt(
-          context,
-          confirmation: ActionConfirmation(
-            title: confirmation.title,
-            confirmationCode: confirmation.confirmationCode,
-            userCiervoCode: userCode,
-            businessName: confirmation.businessName ?? businessName,
-            amount: confirmation.amount ?? amount,
-            currency: confirmation.currency ?? 'COP',
-            status: confirmation.status ?? 'Completado',
-            publicReceiptUrl:
-                confirmation.publicReceiptUrl ??
-                payload['receiptUrl']?.toString() ??
-                payload['publicReceiptUrl']?.toString(),
-            shareDescription:
-                'Pago realizado con la wallet Kids de $childName.',
-          ),
-          referenceLabel: 'Comercio',
-          referenceValue: businessName,
-        );
-        if (mounted) _load();
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+  Future<void> _presentPayment(
+    Map<String, dynamic> payload, {
+    required String businessName,
+    required String childName,
+    required double amount,
+  }) async {
+    final detail = FamilyPaymentRecordDto.fromJson(payload).toDetailDomain();
+    if (detail.usedParentCard) {
+      await showFamilyPaymentResultDialog(context, payment: detail);
+      return;
+    }
+    final confirmation = ActionConfirmation.fromJson(
+      payload,
+      fallbackTitle: 'Pago Kids confirmado',
+      fallbackCode:
+          payload['paymentId']?.toString() ??
+          payload['transactionId']?.toString() ??
+          payload['id']?.toString(),
     );
+    final userCode =
+        confirmation.userCiervoCode ?? await resolveCurrentCiervoUserCode();
+    if (!mounted) return;
+    await showCiervoPaymentReceipt(
+      context,
+      confirmation: ActionConfirmation(
+        title: confirmation.title,
+        confirmationCode: confirmation.confirmationCode,
+        userCiervoCode: userCode,
+        businessName: confirmation.businessName ?? businessName,
+        amount: confirmation.amount ?? amount,
+        currency: confirmation.currency ?? 'COP',
+        status: confirmation.status ?? 'Completado',
+        publicReceiptUrl:
+            confirmation.publicReceiptUrl ??
+            payload['receiptUrl']?.toString() ??
+            payload['publicReceiptUrl']?.toString(),
+        shareDescription: 'Pago realizado con la wallet Kids de $childName.',
+      ),
+      referenceLabel: 'Comercio',
+      referenceValue: businessName,
+    );
+  }
+
+  void _reload() {
+    context.read<ChildBusinessPaymentBloc>().add(ChildBusinessPaymentStarted());
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Pago en comercio')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading
-            ? ListView(
-                padding: pagePaddingOf(context),
-                children: const [CiervoLoadingState(itemCount: 4)],
-              )
-            : _error != null && _child == null
-            ? ListView(
-                padding: pagePaddingOf(context),
-                children: [
-                  CiervoErrorState(
-                    title: 'No pudimos cargar el pago',
-                    description: _error!,
-                    onRetry: _load,
-                  ),
-                ],
-              )
-            : ListView(
-                padding: pagePaddingOf(context),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: maxContentWidthOf(context),
+    return BlocConsumer<ChildBusinessPaymentBloc, ChildBusinessPaymentState>(
+      listenWhen: (previous, current) =>
+          previous.effectId != current.effectId ||
+          previous.status != current.status,
+      listener: (context, state) async {
+        if (_selectedBusinessId == null && state.businesses.isNotEmpty) {
+          setState(
+            () => _selectedBusinessId = _businessId(state.businesses.first),
+          );
+        }
+        if (_selectedCardId == null) {
+          final cardId = _primaryCardId(state.cards);
+          if (cardId != null) setState(() => _selectedCardId = cardId);
+        }
+        if (state.effectId == _seenEffectId) return;
+        _seenEffectId = state.effectId;
+        final payload = state.paymentPayload;
+        if (payload != null) {
+          await _presentPayment(
+            payload,
+            businessName: state.paymentBusinessName ?? 'Comercio',
+            childName: state.paymentChildName ?? 'Menor',
+            amount: state.paymentAmount ?? 0,
+          );
+          if (!context.mounted) return;
+          context.read<ChildBusinessPaymentBloc>().add(
+            ChildBusinessPaymentStarted(),
+          );
+          return;
+        }
+        final message = state.actionMessage;
+        if (message != null && message.isNotEmpty) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
+        }
+      },
+      builder: (context, state) {
+        final paying = state.status == ChildBusinessPaymentStatus.paying;
+        final loading =
+            state.status == ChildBusinessPaymentStatus.initial ||
+            state.status == ChildBusinessPaymentStatus.loading;
+        final businessId = _resolveBusinessId(state);
+        final cardId = _resolveCardId(state);
+        final available = _availableBalance(state, cardId);
+        return Scaffold(
+          appBar: AppBar(title: const Text('Pago en comercio')),
+          body: RefreshIndicator(
+            onRefresh: () => context.read<ChildBusinessPaymentBloc>().run(
+              ChildBusinessPaymentStarted(),
+            ),
+            child: loading
+                ? ListView(
+                    padding: pagePaddingOf(context),
+                    children: const [CiervoLoadingState(itemCount: 4)],
+                  )
+                : state.errorMessage != null && state.child == null
+                ? ListView(
+                    padding: pagePaddingOf(context),
+                    children: [
+                      CiervoErrorState(
+                        title: 'No pudimos cargar el pago',
+                        description: state.errorMessage!,
+                        onRetry: _reload,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          CiervoCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _child?.fullName ?? 'Menor',
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                                const SizedBox(height: AppSpacing.xs),
-                                Text(
-                                  'Saldo disponible: COP ${_availableBalance.toStringAsFixed(0)}',
-                                  style: Theme.of(context).textTheme.titleMedium
-                                      ?.copyWith(color: AppColors.primary),
-                                ),
-                                if (_num(_wallet?['heldBalance']) > 0)
-                                  Text(
-                                    'Retenido: COP ${_num(_wallet?['heldBalance']).toStringAsFixed(0)}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                              ],
-                            ),
+                    ],
+                  )
+                : ListView(
+                    padding: pagePaddingOf(context),
+                    children: [
+                      Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: maxContentWidthOf(context),
                           ),
-                          const SizedBox(height: AppSpacing.md),
-                          if (_limits != null &&
-                              (_num(_limits?['dailyLimit']) > 0 ||
-                                  _num(_limits?['weeklyLimit']) > 0 ||
-                                  _num(_limits?['monthlyLimit']) > 0))
-                            CiervoCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Límites de gasto',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: AppSpacing.xs),
-                                  if (_num(_limits?['dailyLimit']) > 0)
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              CiervoCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
                                     Text(
-                                      'Diario: COP ${_num(_limits?['dailyLimit']).toStringAsFixed(0)}',
-                                    ),
-                                  if (_num(_limits?['weeklyLimit']) > 0)
-                                    Text(
-                                      'Semanal: COP ${_num(_limits?['weeklyLimit']).toStringAsFixed(0)}',
-                                    ),
-                                  if (_num(_limits?['monthlyLimit']) > 0)
-                                    Text(
-                                      'Mensual: COP ${_num(_limits?['monthlyLimit']).toStringAsFixed(0)}',
-                                    ),
-                                ],
-                              ),
-                            ),
-                          const SizedBox(height: AppSpacing.md),
-                          if (_businesses.isEmpty)
-                            const CiervoEmptyState(
-                              title: 'Sin comercios permitidos',
-                              description:
-                                  'Configura comercios permitidos antes de pagar.',
-                              icon: Icons.storefront_outlined,
-                            )
-                          else ...[
-                            CiervoCard(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    'Comercio permitido',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: AppSpacing.sm),
-                                  DropdownButtonFormField<String>(
-                                    value: _selectedBusinessId,
-                                    decoration: const InputDecoration(
-                                      prefixIcon: Icon(Icons.store_outlined),
-                                      hintText: 'Selecciona comercio',
-                                    ),
-                                    items: _businesses
-                                        .map(
-                                          (item) => DropdownMenuItem(
-                                            value: _businessId(item),
-                                            child: Text(_businessName(item)),
-                                          ),
-                                        )
-                                        .toList(),
-                                    onChanged: _paying
-                                        ? null
-                                        : (value) => setState(
-                                            () => _selectedBusinessId = value,
-                                          ),
-                                  ),
-                                  if (_cards.length > 1) ...[
-                                    const SizedBox(height: AppSpacing.md),
-                                    Text(
-                                      'Tarjeta Kids',
+                                      state.child?.fullName ?? 'Menor',
                                       style: Theme.of(
                                         context,
-                                      ).textTheme.titleMedium,
+                                      ).textTheme.titleLarge,
                                     ),
-                                    const SizedBox(height: AppSpacing.sm),
-                                    DropdownButtonFormField<String>(
-                                      value: _selectedCardId,
-                                      decoration: const InputDecoration(
-                                        prefixIcon: Icon(
-                                          Icons.credit_card_outlined,
+                                    const SizedBox(height: AppSpacing.xs),
+                                    Text(
+                                      'Saldo disponible: COP ${available.toStringAsFixed(0)}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(color: AppColors.primary),
+                                    ),
+                                    if (_num(state.wallet?['heldBalance']) > 0)
+                                      Text(
+                                        'Retenido: COP ${_num(state.wallet?['heldBalance']).toStringAsFixed(0)}',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              if (state.limits != null &&
+                                  (_num(state.limits?['dailyLimit']) > 0 ||
+                                      _num(state.limits?['weeklyLimit']) > 0 ||
+                                      _num(state.limits?['monthlyLimit']) > 0))
+                                CiervoCard(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Límites de gasto',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                      const SizedBox(height: AppSpacing.xs),
+                                      if (_num(state.limits?['dailyLimit']) > 0)
+                                        Text(
+                                          'Diario: COP ${_num(state.limits?['dailyLimit']).toStringAsFixed(0)}',
+                                        ),
+                                      if (_num(state.limits?['weeklyLimit']) >
+                                          0)
+                                        Text(
+                                          'Semanal: COP ${_num(state.limits?['weeklyLimit']).toStringAsFixed(0)}',
+                                        ),
+                                      if (_num(state.limits?['monthlyLimit']) >
+                                          0)
+                                        Text(
+                                          'Mensual: COP ${_num(state.limits?['monthlyLimit']).toStringAsFixed(0)}',
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              const SizedBox(height: AppSpacing.md),
+                              if (state.businesses.isEmpty)
+                                const CiervoEmptyState(
+                                  title: 'Sin comercios permitidos',
+                                  description:
+                                      'Configura comercios permitidos antes de pagar.',
+                                  icon: Icons.storefront_outlined,
+                                )
+                              else ...[
+                                CiervoCard(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        'Comercio permitido',
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.titleMedium,
+                                      ),
+                                      const SizedBox(height: AppSpacing.sm),
+                                      DropdownButtonFormField<String>(
+                                        value: businessId,
+                                        decoration: const InputDecoration(
+                                          prefixIcon: Icon(
+                                            Icons.store_outlined,
+                                          ),
+                                          hintText: 'Selecciona comercio',
+                                        ),
+                                        items: state.businesses
+                                            .map(
+                                              (item) => DropdownMenuItem(
+                                                value: _businessId(item),
+                                                child: Text(
+                                                  _businessName(item),
+                                                ),
+                                              ),
+                                            )
+                                            .toList(),
+                                        onChanged: paying
+                                            ? null
+                                            : (value) => setState(
+                                                () =>
+                                                    _selectedBusinessId = value,
+                                              ),
+                                      ),
+                                      if (state.cards.length > 1) ...[
+                                        const SizedBox(height: AppSpacing.md),
+                                        Text(
+                                          'Tarjeta Kids',
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                        const SizedBox(height: AppSpacing.sm),
+                                        DropdownButtonFormField<String>(
+                                          value: cardId,
+                                          decoration: const InputDecoration(
+                                            prefixIcon: Icon(
+                                              Icons.credit_card_outlined,
+                                            ),
+                                          ),
+                                          items: state.cards
+                                              .map(
+                                                (card) => DropdownMenuItem(
+                                                  value:
+                                                      '${card['id'] ?? card['cardId']}',
+                                                  child: Text(
+                                                    '${card['displayName'] ?? 'Tarjeta Kids'} · COP ${_num(card['availableBalance'] ?? card['balance']).toStringAsFixed(0)}',
+                                                  ),
+                                                ),
+                                              )
+                                              .toList(),
+                                          onChanged: paying
+                                              ? null
+                                              : (value) => setState(
+                                                  () => _selectedCardId = value,
+                                                ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: AppSpacing.md),
+                                      TextField(
+                                        controller: _amountController,
+                                        enabled: !paying,
+                                        keyboardType: TextInputType.number,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Monto (COP)',
+                                          prefixIcon: Icon(
+                                            Icons.payments_outlined,
+                                          ),
                                         ),
                                       ),
-                                      items: _cards
-                                          .map(
-                                            (card) => DropdownMenuItem(
-                                              value:
-                                                  '${card['id'] ?? card['cardId']}',
-                                              child: Text(
-                                                '${card['displayName'] ?? 'Tarjeta Kids'} · COP ${_num(card['availableBalance'] ?? card['balance']).toStringAsFixed(0)}',
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                                      onChanged: _paying
-                                          ? null
-                                          : (value) => setState(
-                                              () => _selectedCardId = value,
-                                            ),
-                                    ),
-                                  ],
-                                  const SizedBox(height: AppSpacing.md),
-                                  TextField(
-                                    controller: _amountController,
-                                    enabled: !_paying,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Monto (COP)',
-                                      prefixIcon: Icon(Icons.payments_outlined),
-                                    ),
+                                      const SizedBox(height: AppSpacing.lg),
+                                      CiervoButton(
+                                        label: paying
+                                            ? 'Procesando pago'
+                                            : 'Pagar en comercio',
+                                        icon: Icons.point_of_sale_outlined,
+                                        state: paying
+                                            ? CiervoButtonState.loading
+                                            : CiervoButtonState.normal,
+                                        onPressed: paying
+                                            ? null
+                                            : () => _pay(state),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(height: AppSpacing.lg),
-                                  CiervoButton(
-                                    label: _paying
-                                        ? 'Procesando pago'
-                                        : 'Pagar en comercio',
-                                    icon: Icons.point_of_sale_outlined,
-                                    state: _paying
-                                        ? CiervoButtonState.loading
-                                        : CiervoButtonState.normal,
-                                    onPressed: _paying ? null : _pay,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
-      ),
+          ),
+        );
+      },
     );
   }
 

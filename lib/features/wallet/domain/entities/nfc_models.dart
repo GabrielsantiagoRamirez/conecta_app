@@ -63,6 +63,7 @@ class PhysicalNfcCard {
     required this.status,
     this.identifier,
     this.walletCardId,
+    this.purpose = PhysicalNfcPurpose.pass,
     this.childProfileId,
     this.childWalletCardId,
     this.createdAt,
@@ -82,6 +83,7 @@ class PhysicalNfcCard {
   final String label;
   final String status;
   final int? walletCardId;
+  final PhysicalNfcPurpose purpose;
   final int? childProfileId;
   final int? childWalletCardId;
   final DateTime? createdAt;
@@ -96,9 +98,38 @@ class PhysicalNfcCard {
   bool get isBlocked => status.toLowerCase().contains('block');
   bool get isRevoked => status.toLowerCase().contains('revok');
 
+  String get purposeLabel => purpose.label;
+
   String get maskedUid {
     final uid = cardUid.trim();
     if (uid.length <= 6) return uid;
     return '${uid.substring(0, 4)}…${uid.substring(uid.length - 4)}';
+  }
+}
+
+enum PhysicalNfcPurpose {
+  pass,
+  kids,
+  move;
+
+  String get apiValue => switch (this) {
+    PhysicalNfcPurpose.pass => 'Pass',
+    PhysicalNfcPurpose.kids => 'Kids',
+    PhysicalNfcPurpose.move => 'Move',
+  };
+
+  String get label => switch (this) {
+    PhysicalNfcPurpose.pass => 'Pass',
+    PhysicalNfcPurpose.kids => 'Kids',
+    PhysicalNfcPurpose.move => 'Transporte',
+  };
+
+  static PhysicalNfcPurpose fromApi(Object? raw) {
+    final value = '${raw ?? ''}'.trim().toLowerCase();
+    return switch (value) {
+      'kids' || 'kid' => PhysicalNfcPurpose.kids,
+      'move' || 'transport' => PhysicalNfcPurpose.move,
+      _ => PhysicalNfcPurpose.pass,
+    };
   }
 }

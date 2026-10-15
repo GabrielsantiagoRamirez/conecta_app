@@ -48,11 +48,10 @@ class DioPaymentsRemoteDataSource implements PaymentsRemoteDataSource {
         'provider': 'MercadoPago',
         'enabled': map['enabled'] ?? true,
         'publicKey': map['publicKey'] ?? map['public_key'] ?? '',
-        'currency':
-            map['currency'] ??
-            CountryRegistration.currencyForCountry(
-              CountryRegistration.defaultCountryCode(),
-            ),
+        'currency': map['currency'] ?? '',
+        'countryCode': map['countryCode'] ?? map['country_code'] ?? '',
+        'countryFromProfile': map['countryFromProfile'] ?? false,
+        'assumedDefaultCountry': map['assumedDefaultCountry'] ?? false,
         'isSandbox': map['isSandbox'] ?? map['sandbox'] ?? false,
       });
     }
@@ -135,13 +134,11 @@ class DioPaymentsRemoteDataSource implements PaymentsRemoteDataSource {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/api/wallet/cards/$walletCardId/recharge-intents',
       data: {
-        'amount': amount,
-        'currency':
-            (currency ??
-                    CountryRegistration.currencyForCountry(
-                      CountryRegistration.defaultCountryCode(),
-                    ))
-                .toUpperCase(),
+        'amount': CountryRegistration.mercadoPagoCheckoutAmount(
+          amount,
+          currency ?? '',
+        ),
+        'currency': (currency ?? '').toUpperCase(),
         'idempotencyKey': idempotencyKey,
       },
     );

@@ -1,3 +1,4 @@
+import '../../../../core/country/country_registration.dart';
 import '../../../../core/errors/error_mapper.dart';
 import '../../../../core/result/result.dart';
 import '../../domain/entities/payment_config.dart';
@@ -26,7 +27,10 @@ class PaymentsRepositoryImpl implements PaymentsRepository {
     try {
       return (await _remote.createIntent({
         'type': 'wallet_recharge',
-        'amount': amount,
+        'amount': CountryRegistration.mercadoPagoCheckoutAmount(
+          amount,
+          currency,
+        ),
         'currency': currency,
         'walletCardId': parsedCard ?? walletCardId,
         'idempotencyKey': idempotencyKey,

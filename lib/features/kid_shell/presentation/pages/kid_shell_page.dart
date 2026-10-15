@@ -1,18 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../shared/lookup/business_lookup_hit.dart';
+import '../../../../shared/lookup/business_lookup_page.dart';
+import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../kid_businesses/presentation/pages/kid_businesses_page.dart';
 import '../../../kid_family_chat/presentation/pages/kid_family_page.dart';
 import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_list_page.dart';
+import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
 import '../../../kid_me/data/kid_me_repository.dart';
+import '../../../identity/data/identity_trust_repository.dart';
 import '../../../kid_profile/presentation/pages/kid_profile_page.dart';
 import '../../../kid_wallet/presentation/pages/kid_wallet_page.dart';
-import '../widgets/kid_services_grid.dart';
+import '../../../onboarding/entry_permissions_prompt.dart';
+import '../../../kids_v2/data/repositories/kids_v2_repositories.dart'
+    as kids_v2;
+import '../bloc/kid_home_bloc.dart';
 
 class KidShellPage extends StatefulWidget {
   const KidShellPage({super.key});
@@ -22,7 +32,16 @@ class KidShellPage extends StatefulWidget {
 }
 
 class _KidShellPageState extends State<KidShellPage> {
-  int _index = 0;
+  int _index = 2;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(EntryPermissionsPrompt.showIfNeeded(context));
+    });
+  }
 
   Widget _pageForIndex(int index) => switch (index) {
     0 => const KidWalletPage(),
@@ -72,73 +91,67 @@ class _KidShellPageState extends State<KidShellPage> {
   }
 }
 
-class KidHomePage extends StatefulWidget {
+class KidHomePage extends StatelessWidget {
   const KidHomePage({super.key});
 
   @override
-  State<KidHomePage> createState() => _KidHomePageState();
-}
-
-class _KidHomePageState extends State<KidHomePage> {
-  final _repository = getIt<KidMeRepository>();
-  Map<String, dynamic>? _home;
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repository.home();
-    if (!mounted) return;
-    result.when(
-      success: (data) => setState(() {
-        _home = data;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KidHomeBloc(
+        getIt<KidMeRepository>(),
+        getIt<kids_v2.KidsRepository>(),
+        getIt<IdentityTrustRepository>(),
+      )..add(const KidHomeStarted()),
+      child: const _KidHomeView(),
     );
   }
+}
+
+class _KidHomeView extends StatelessWidget {
+  const _KidHomeView();
 
   double _num(dynamic value) =>
       value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
   @override
   Widget build(BuildContext context) {
-    final name = (_home?['name'] ?? 'amigo').toString();
-    final wallet = _home?['wallet'];
+    final state = context.watch<KidHomeBloc>().state;
+    final home = state.home;
+    final security = state.security;
+    final clubAuth = state.clubAuth;
+    final loading =
+        state.status == KidHomeStatus.initial ||
+        state.status == KidHomeStatus.loading;
+    final error = state.errorMessage;
+    final name = (home?['name'] ?? 'amigo').toString();
+    final wallet = home?['wallet'];
     final balance = wallet is Map
         ? _num(wallet['availableBalance'] ?? wallet['balance'])
         : 0.0;
     final held = wallet is Map ? _num(wallet['heldBalance']) : 0.0;
-    final businesses = _home?['allowedBusinessesCount'] ?? 0;
-    final unread = _home?['unreadFamilyMessages'] ?? 0;
+    final unread = home?['unreadFamilyMessages'] ?? 0;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ciervo Kids')),
       body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading
+        onRefresh: () async =>
+            context.read<KidHomeBloc>().add(const KidHomeStarted()),
+        child: loading
             ? ListView(
                 padding: pagePaddingOf(context),
                 children: const [CiervoLoadingState(itemCount: 3)],
               )
-            : _error != null
+            : error != null
             ? ListView(
                 padding: pagePaddingOf(context),
                 children: [
-                  Text(_error!, textAlign: TextAlign.center),
-                  TextButton(onPressed: _load, child: const Text('Reintentar')),
+                  Text(error, textAlign: TextAlign.center),
+                  TextButton(
+                    onPressed: () => context.read<KidHomeBloc>().add(
+                      const KidHomeStarted(),
+                    ),
+                    child: const Text('Reintentar'),
+                  ),
                 ],
               )
             : ListView(
@@ -171,29 +184,70 @@ class _KidHomePageState extends State<KidHomePage> {
                       ],
                     ),
                   ),
+                  if (clubAuth != null &&
+                      (clubAuth.needsMaster || clubAuth.isDenied)) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    CiervoCard(
+                      child: Text(clubAuth.userMessage),
+                    ),
+                  ],
+                  if (security?.locked == true) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    CiervoCard(
+                      child: Text(
+                        security!.reason?.trim().isNotEmpty == true
+                            ? security.reason!
+                            : 'CIERVO Shield bloqueó tu cuenta. Tu tutor principal debe desbloquearla.',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ] else if (security != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'Shield ${security.attempts}/${security.maxAttempts} intentos',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.md),
-                  _QuickTile(
-                    icon: Icons.storefront_outlined,
-                    title: 'Comercios permitidos',
-                    subtitle: '$businesses disponibles',
-                    onTap: () => Navigator.of(context).push(
+                  CiervoButton(
+                    label: 'Solicitar pago',
+                    icon: Icons.request_page_outlined,
+                    onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const KidBusinessesPage(),
+                        builder: (_) => const KidPayForMeRequestPage(),
                       ),
                     ),
                   ),
-                  _QuickTile(
-                    icon: Icons.account_balance_wallet_outlined,
-                    title: 'Mi wallet',
-                    subtitle: 'Ver saldo y movimientos',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const KidWalletPage()),
-                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                  CiervoButton(
+                    label: 'Escanear o buscar comercio',
+                    icon: Icons.qr_code_scanner,
+                    variant: CiervoButtonVariant.secondary,
+                    onPressed: () async {
+                      final picked = await Navigator.of(context)
+                          .push<BusinessLookupHit>(
+                        MaterialPageRoute(
+                          builder: (_) => const BusinessLookupPage(),
+                        ),
+                      );
+                      if (!context.mounted || picked == null) return;
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => KidPayForMeRequestPage(
+                            businessId: picked.id,
+                            businessName: picked.name,
+                          ),
+                        ),
+                      );
+                    },
                   ),
+                  const SizedBox(height: AppSpacing.md),
                   _QuickTile(
-                    icon: Icons.family_restroom_outlined,
-                    title: 'Pedidos a mi familia',
-                    subtitle: 'Solicitudes Pinduck',
+                    icon: Icons.history,
+                    title: 'Historial',
+                    subtitle: 'Tus solicitudes y estados',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const KidPayForMeListPage(),
@@ -202,16 +256,14 @@ class _KidHomePageState extends State<KidHomePage> {
                   ),
                   _QuickTile(
                     icon: Icons.chat_bubble_outline,
-                    title: 'Mensajes de familia',
+                    title: 'Chat',
                     subtitle: unread == 0
-                        ? 'Sin mensajes nuevos'
+                        ? 'Habla con tu tutor'
                         : '$unread sin leer',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const KidFamilyPage()),
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.xl),
-                  const KidServicesGrid(),
                   const SizedBox(height: AppSpacing.lg),
                 ],
               ),

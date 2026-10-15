@@ -19,14 +19,14 @@ class ChatInboxItem {
   String get kindLabel => switch (source) {
     ChatInboxSource.vakupli => 'Vaku',
     ChatInboxSource.family => 'Familia',
-    _ => switch (conversation.type.toLowerCase()) {
-      'business' => 'Negocio',
-      'family' => 'Familia',
-      'delivery' => 'Domicilio',
-      'support' => 'Soporte',
-      'direct' => 'Directo',
-      _ => 'Chat',
-    },
+      _ => switch (conversation.type.toLowerCase()) {
+        'business' => 'Negocio',
+        'family' => 'Familia',
+        'delivery' => 'Domicilio',
+        'support' => 'Soporte',
+        'direct' => 'Directo',
+        _ => 'Chat',
+      },
   };
 
   /// Hay contenido visible (mensaje / preview). Los Vaku siempre cuentan.

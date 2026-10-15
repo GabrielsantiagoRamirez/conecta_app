@@ -1,40 +1,53 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
+import '../../../profile/domain/repositories/profile_repository.dart';
+import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../../data/secure_shipment_repository.dart';
 import '../../domain/models/secure_shipment.dart';
+import '../bloc/secure_shipment_bloc.dart';
 import '../widgets/shipment_status_chip.dart';
 import 'secure_shipment_create_page.dart';
 import 'secure_shipment_detail_page.dart';
 
-class SecureShipmentListPage extends StatefulWidget {
+class SecureShipmentListPage extends StatelessWidget {
   const SecureShipmentListPage({super.key});
 
   @override
-  State<SecureShipmentListPage> createState() => _SecureShipmentListPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => SecureShipmentBloc(
+        getIt<SecureShipmentRepository>(),
+        profile: getIt<ProfileRepository>(),
+        wallet: getIt<WalletRepository>(),
+      )..add(SecureShipmentListsRequested()),
+      child: const _SecureShipmentListView(),
+    );
+  }
 }
 
-class _SecureShipmentListPageState extends State<SecureShipmentListPage>
+class _SecureShipmentListView extends StatefulWidget {
+  const _SecureShipmentListView();
+
+  @override
+  State<_SecureShipmentListView> createState() =>
+      _SecureShipmentListViewState();
+}
+
+class _SecureShipmentListViewState extends State<_SecureShipmentListView>
     with SingleTickerProviderStateMixin {
-  final _repository = getIt<SecureShipmentRepository>();
   late final TabController _tabs;
-  List<SecureShipment> _sent = const [];
-  List<SecureShipment> _received = const [];
-  SecureShipmentReport? _report;
-  bool _loading = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    _load();
   }
 
   @override
@@ -43,87 +56,82 @@ class _SecureShipmentListPageState extends State<SecureShipmentListPage>
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final sentResult = await _repository.listShipments(sentOnly: true);
-    final receivedResult = await _repository.listShipments(receivedOnly: true);
-    final reportResult = await _repository.userReport();
-    if (!mounted) return;
-
-    sentResult.when(
-      success: (items) => _sent = items,
-      failure: (e) => _error = UserErrorMessage.from(e),
+  Future<void> _load() {
+    return context.read<SecureShipmentBloc>().run(
+      SecureShipmentListsRequested(),
     );
-    receivedResult.when(
-      success: (items) => _received = items,
-      failure: (e) => _error ??= UserErrorMessage.from(e),
-    );
-    reportResult.when(success: (r) => _report = r, failure: (_) {});
-    setState(() => _loading = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Envíos seguros'),
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(text: 'Enviados'),
-            Tab(text: 'Recibidos'),
-          ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final created = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(builder: (_) => const SecureShipmentCreatePage()),
-          );
-          if (created == true) _load();
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Nuevo envío'),
-      ),
-      body: _loading
-          ? const CiervoLoadingState(itemCount: 4)
-          : _error != null && _sent.isEmpty && _received.isEmpty
-          ? ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                CiervoErrorState(
-                  title: 'No pudimos cargar tus envíos',
-                  description: _error!,
-                  onRetry: _load,
-                ),
-              ],
-            )
-          : TabBarView(
+    return BlocBuilder<SecureShipmentBloc, SecureShipmentState>(
+      builder: (context, state) {
+        final loading =
+            state.status == SecureShipmentStatus.initial ||
+            state.status == SecureShipmentStatus.loading;
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Envíos seguros'),
+            bottom: TabBar(
               controller: _tabs,
-              children: [
-                _ShipmentList(
-                  items: _sent,
-                  report: _report,
-                  emptyTitle: 'Aún no has enviado nada',
-                  emptyDescription:
-                      'Crea un envío seguro para proteger tu venta con PIN dual y fondos en custodia.',
-                  onRefresh: _load,
-                  onTap: _openDetail,
-                ),
-                _ShipmentList(
-                  items: _received,
-                  report: null,
-                  emptyTitle: 'Sin envíos recibidos',
-                  emptyDescription:
-                      'Cuando alguien te envíe un paquete seguro, aparecerá aquí para que lo aceptes.',
-                  onRefresh: _load,
-                  onTap: _openDetail,
-                ),
+              tabs: const [
+                Tab(text: 'Enviados'),
+                Tab(text: 'Recibidos'),
               ],
             ),
+          ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () async {
+              final created = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => const SecureShipmentCreatePage(),
+                ),
+              );
+              if (created == true && context.mounted) await _load();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Nuevo envío'),
+          ),
+          body: loading
+              ? const CiervoLoadingState(itemCount: 4)
+              : state.errorMessage != null &&
+                    state.sent.isEmpty &&
+                    state.received.isEmpty
+              ? ListView(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  children: [
+                    CiervoErrorState(
+                      title: 'No pudimos cargar tus envíos',
+                      description: state.errorMessage!,
+                      onRetry: _load,
+                    ),
+                  ],
+                )
+              : TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _ShipmentList(
+                      items: state.sent,
+                      report: state.report,
+                      emptyTitle: 'Aún no has enviado nada',
+                      emptyDescription:
+                          'Crea un envío seguro para proteger tu venta con PIN dual y fondos en custodia.',
+                      onRefresh: _load,
+                      onTap: _openDetail,
+                    ),
+                    _ShipmentList(
+                      items: state.received,
+                      report: null,
+                      emptyTitle: 'Sin envíos recibidos',
+                      emptyDescription:
+                          'Cuando alguien te envíe un paquete seguro, aparecerá aquí para que lo aceptes.',
+                      onRefresh: _load,
+                      onTap: _openDetail,
+                    ),
+                  ],
+                ),
+        );
+      },
     );
   }
 
@@ -133,7 +141,8 @@ class _SecureShipmentListPageState extends State<SecureShipmentListPage>
         builder: (_) => SecureShipmentDetailPage(publicId: shipment.publicId),
       ),
     );
-    _load();
+    if (!mounted) return;
+    await _load();
   }
 }
 

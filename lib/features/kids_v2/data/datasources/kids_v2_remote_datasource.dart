@@ -27,8 +27,10 @@ abstract interface class KidsV2RemoteDataSource {
   Future<ShieldDecision> previewPaymentRequest(
     KidsShieldPreviewRequest request,
   );
+  Future<KidsShieldSecurityStatus> securityStatus({int? kidId});
   Future<void> registerSecurityAttempt(KidSecurityAttemptRequest request);
   Future<PaymentRequest> createPaymentRequest(PayForMeCommand command);
+  Future<PaymentRequest> paymentRequest(int id);
   Future<List<PaymentRequest>> sentPaymentRequests();
   Future<void> cancelPaymentRequest(int id);
   Future<KidsQrScanResponse> scanQr(KidsQrScanRequest request);
@@ -160,10 +162,19 @@ class DioKidsV2RemoteDataSource implements KidsV2RemoteDataSource {
     KidsShieldPreviewRequest request,
   ) async {
     final response = await _dio.post<dynamic>(
-      '$_kids/shield/preview-payment-request',
+      '$_kids/shield/preview',
       data: request.toJson(),
     );
     return ShieldDecision.fromJson(_map(response.data));
+  }
+
+  @override
+  Future<KidsShieldSecurityStatus> securityStatus({int? kidId}) async {
+    final response = await _dio.get<dynamic>(
+      '/api/v1/shield/security-status',
+      queryParameters: {'kidId': ?kidId},
+    );
+    return KidsShieldSecurityStatus.fromJson(_map(response.data));
   }
 
   @override
@@ -188,6 +199,12 @@ class DioKidsV2RemoteDataSource implements KidsV2RemoteDataSource {
           }
         : map;
     return PaymentRequest.fromJson(requestJson);
+  }
+
+  @override
+  Future<PaymentRequest> paymentRequest(int id) async {
+    final response = await _dio.get<dynamic>('$_kids/payment-requests/$id');
+    return PaymentRequest.fromJson(_map(response.data));
   }
 
   @override
@@ -297,5 +314,11 @@ class DioKidsV2RemoteDataSource implements KidsV2RemoteDataSource {
   }
 
   Json _map(Object? data) => jsonMap(unwrapApiResponse(data));
-  List<Json> _list(Object? data) => jsonMaps(unwrapApiResponse(data));
+  List<Json> _list(Object? data) {
+    final value = unwrapApiResponse(data);
+    if (value is Map && value['items'] is List) {
+      return jsonMaps(value['items']);
+    }
+    return jsonMaps(value);
+  }
 }

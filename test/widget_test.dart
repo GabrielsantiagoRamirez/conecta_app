@@ -10,7 +10,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:ciervo_clud/app.dart';
 import 'package:ciervo_clud/core/di/service_locator.dart';
-import 'package:ciervo_clud/core/experience/experience_mode_cubit.dart';
+import 'package:ciervo_clud/core/experience/experience_mode_bloc.dart';
 import 'package:ciervo_clud/core/storage/secure_storage.dart';
 
 void main() {
@@ -23,7 +23,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       BlocProvider(
-        create: (_) => ExperienceModeCubit(getIt<SecureStorage>()),
+        create: (_) => ExperienceModeBloc(getIt<SecureStorage>()),
         child: const CiervoApp(),
       ),
     );

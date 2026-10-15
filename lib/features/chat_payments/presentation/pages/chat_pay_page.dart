@@ -4,16 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/insufficient_balance_dialog.dart';
-import '../../../chat_payments/data/chat_payments_remote_datasource.dart';
 import '../../../loyalty/loyalty_purchase_helper.dart';
+import '../../data/chat_payments_remote_datasource.dart';
+import '../bloc/chat_pay_bloc.dart';
 import '../../../receipts/presentation/pages/receipts_page.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
-import '../../../wallet/presentation/cubit/wallet_cubit.dart';
+import '../../../wallet/presentation/bloc/wallet_bloc.dart';
+import '../../../wallet/presentation/bloc/wallet_event.dart';
 import '../../../wallet/presentation/cubit/wallet_state.dart';
 
 class ChatPayPage extends StatefulWidget {
@@ -40,8 +41,6 @@ class _ChatPayPageState extends State<ChatPayPage> {
   final _codeController = TextEditingController();
   final _amountController = TextEditingController();
   final _descriptionController = TextEditingController();
-  bool _paying = false;
-
   bool get _isBusinessPay =>
       widget.businessId != null && (widget.initialTargetCiervoCode == null);
 
@@ -66,13 +65,22 @@ class _ChatPayPageState extends State<ChatPayPage> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>()),
-      child: BlocBuilder<WalletCubit, WalletState>(
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => WalletBloc(getIt<WalletRepository>())),
+        BlocProvider(
+          create: (_) => ChatPayBloc(getIt<ChatPaymentsRemoteDataSource>()),
+        ),
+      ],
+      child: BlocListener<ChatPayBloc, ChatPayState>(
+        listenWhen: (previous, next) => previous.resultSeq != next.resultSeq,
+        listener: _onPayResult,
+        child: BlocBuilder<WalletBloc, WalletState>(
         builder: (context, state) {
+          final paying = context.watch<ChatPayBloc>().state.paying;
           final resolved = state.resolvedUser;
           final canPay =
-              !_paying &&
+              !paying &&
               (double.tryParse(_amountController.text.replaceAll(',', '.')) ??
                       0) >
                   0 &&
@@ -84,7 +92,7 @@ class _ChatPayPageState extends State<ChatPayPage> {
           return Scaffold(
             appBar: AppBar(title: const Text('Pagar')),
             body: AbsorbPointer(
-              absorbing: _paying,
+              absorbing: paying,
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: CiervoCard(
@@ -112,9 +120,11 @@ class _ChatPayPageState extends State<ChatPayPage> {
                           label: 'Resolver usuario',
                           icon: Icons.person_search_outlined,
                           variant: CiervoButtonVariant.secondary,
-                          onPressed: () => context
-                              .read<WalletCubit>()
-                              .resolveUser(_codeController.text.trim()),
+                          onPressed: () => context.read<WalletBloc>().add(
+                            WalletResolveUser(
+                              _normalizeCiervoCode(_codeController.text),
+                            ),
+                          ),
                         ),
                         if (resolved != null) ...[
                           const SizedBox(height: AppSpacing.md),
@@ -144,9 +154,9 @@ class _ChatPayPageState extends State<ChatPayPage> {
                       ),
                       const SizedBox(height: AppSpacing.lg),
                       CiervoButton(
-                        label: _paying ? 'Procesando' : 'Pagar con wallet',
+                        label: paying ? 'Procesando' : 'Pagar con wallet',
                         icon: Icons.payments_outlined,
-                        state: _paying
+                        state: paying
                             ? CiervoButtonState.loading
                             : CiervoButtonState.normal,
                         onPressed: canPay
@@ -161,6 +171,7 @@ class _ChatPayPageState extends State<ChatPayPage> {
           );
         },
       ),
+    ),
     );
   }
 
@@ -169,14 +180,16 @@ class _ChatPayPageState extends State<ChatPayPage> {
         double.tryParse(_amountController.text.replaceAll(',', '.')) ?? 0;
     if (amount <= 0) return;
 
-    final code = _codeController.text.trim();
+    final code = _normalizeCiervoCode(_codeController.text);
     final resolved = state.resolvedUser;
     final targetUserId = resolved?.userId ?? widget.initialTargetUserId;
-    final targetCode = code.isNotEmpty ? code : resolved?.ciervoUserCode;
+    final targetCode = code.isNotEmpty
+        ? code
+        : _normalizeCiervoCode(resolved?.ciervoUserCode ?? '');
 
     if (!_isBusinessPay &&
         (targetUserId == null || targetUserId.isEmpty) &&
-        (targetCode == null || targetCode.isEmpty)) {
+        targetCode.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Ingresa o resuelve el Ciervo ID del destinatario.'),
@@ -185,52 +198,23 @@ class _ChatPayPageState extends State<ChatPayPage> {
       return;
     }
 
-    setState(() => _paying = true);
-    try {
-      final response = await getIt<ChatPaymentsRemoteDataSource>().pay(
-        chatConversationId: widget.chatConversationId,
-        targetCiervoUserCode: targetCode,
-        targetUserId: targetUserId,
-        businessId: widget.businessId,
+    context.read<ChatPayBloc>().add(
+      ChatPaySubmit(
         amount: amount,
         description: _descriptionController.text.trim().isEmpty
             ? 'Pago en chat'
             : _descriptionController.text.trim(),
-      );
-      if (!mounted) return;
+        chatConversationId: widget.chatConversationId,
+        targetCiervoUserCode: targetCode.isEmpty ? null : targetCode,
+        targetUserId: targetUserId,
+        businessId: widget.businessId,
+      ),
+    );
+  }
 
-      final receipt = response['receipt'] ?? response['Receipt'];
-      final receiptId = receipt is Map
-          ? '${receipt['id'] ?? receipt['Id'] ?? ''}'
-          : null;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pago realizado correctamente.')),
-      );
-
-      if (_isBusinessPay) {
-        await processLoyaltyAfterPurchase(
-          context,
-          amount: amount,
-          businessId: widget.businessId,
-          paymentIntentId: int.tryParse(
-            '${response['paymentIntentId'] ?? response['intentId'] ?? ''}',
-          ),
-          transactionId: receiptId,
-        );
-      }
-
-      if (receiptId != null && receiptId.isNotEmpty) {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ReceiptDetailPage(id: receiptId),
-          ),
-        );
-      }
-      if (mounted) Navigator.of(context).pop(true);
-    } catch (error) {
-      if (!mounted) return;
-      final message = UserErrorMessage.from(error);
+  Future<void> _onPayResult(BuildContext context, ChatPayState state) async {
+    final message = state.errorMessage;
+    if (message != null) {
       if (message.toLowerCase().contains('saldo')) {
         await _showInsufficientBalanceDialog(context);
       } else {
@@ -238,9 +222,47 @@ class _ChatPayPageState extends State<ChatPayPage> {
           context,
         ).showSnackBar(SnackBar(content: Text(message)));
       }
-    } finally {
-      if (mounted) setState(() => _paying = false);
+      return;
     }
+    final response = state.response;
+    if (response == null) return;
+    final receipt = response['receipt'] ?? response['Receipt'];
+    final receiptId = receipt is Map
+        ? '${receipt['id'] ?? receipt['Id'] ?? ''}'
+        : null;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pago realizado correctamente.')),
+    );
+    if (_isBusinessPay) {
+      final amount =
+          double.tryParse(_amountController.text.replaceAll(',', '.')) ?? 0;
+      await processLoyaltyAfterPurchase(
+        context,
+        amount: amount,
+        businessId: widget.businessId,
+        paymentIntentId: int.tryParse(
+          '${response['paymentIntentId'] ?? response['intentId'] ?? ''}',
+        ),
+        transactionId: receiptId,
+      );
+    }
+    if (!context.mounted) return;
+    if (receiptId != null && receiptId.isNotEmpty) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ReceiptDetailPage(id: receiptId),
+        ),
+      );
+    }
+    if (context.mounted) Navigator.of(context).pop(true);
+  }
+
+  String _normalizeCiervoCode(String raw) {
+    var value = raw.trim();
+    if (value.startsWith('@')) {
+      value = value.substring(1).trim();
+    }
+    return value.replaceAll(RegExp(r'\s+'), '').toUpperCase();
   }
 
   Future<void> _showInsufficientBalanceDialog(BuildContext context) async {

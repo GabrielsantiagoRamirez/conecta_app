@@ -1,6 +1,5 @@
-// ignore_for_file: deprecated_member_use
-
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/di/service_locator.dart';
@@ -15,141 +14,112 @@ import '../../../wallet/domain/entities/wallet_card.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../../data/qr_scan_repository.dart';
 import '../../domain/entities/qr_scan_models.dart';
+import '../bloc/qr_hub_bloc.dart';
 
-class QrMerchantPayPage extends StatefulWidget {
+class QrMerchantPayPage extends StatelessWidget {
   const QrMerchantPayPage({required this.token, super.key});
 
   final String token;
 
   @override
-  State<QrMerchantPayPage> createState() => _QrMerchantPayPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => QrMerchantPayBloc(
+        getIt<QrScanRepository>(),
+        wallet: getIt<WalletRepository>(),
+      )..add(QrMerchantPayLoadRequested(token)),
+      child: _QrMerchantPayView(token: token),
+    );
+  }
 }
 
-class _QrMerchantPayPageState extends State<QrMerchantPayPage> {
-  late Future<QrPaymentDetails> _details;
-  List<WalletCard> _cards = const [];
-  WalletCard? _selectedCard;
-  bool _paying = false;
+class _QrMerchantPayView extends StatelessWidget {
+  const _QrMerchantPayView({required this.token});
 
-  @override
-  void initState() {
-    super.initState();
-    _details = _loadDetails();
-    _loadCards();
-  }
+  final String token;
 
-  Future<QrPaymentDetails> _loadDetails() async {
-    final result = await getIt<QrScanRepository>().paymentDetails(widget.token);
-    return result.when(
-      success: (value) => value,
-      failure: (error) => throw error,
-    );
-  }
-
-  Future<void> _loadCards() async {
-    final result = await getIt<WalletRepository>().cards();
-    if (!mounted) return;
-    result.when(
-      success: (items) {
-        final selected =
-            items.where((c) => c.isPrimary).firstOrNull ?? items.firstOrNull;
-        setState(() {
-          _cards = items;
-          _selectedCard = selected;
-        });
-      },
-      failure: (_) {},
-    );
-  }
-
-  Future<void> _pay() async {
-    final card = _selectedCard;
+  Future<void> _pay(BuildContext context) async {
+    final state = context.read<QrMerchantPayBloc>().state;
+    final card = state.selectedCard;
     if (card == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Selecciona una tarjeta wallet.')),
       );
       return;
     }
-
-    setState(() => _paying = true);
-    final key =
-        'qr-pay-${widget.token}-${DateTime.now().microsecondsSinceEpoch}';
-    final result = await getIt<QrScanRepository>().payWithWallet(
-      token: widget.token,
-      walletCardId: card.id,
-      idempotencyKey: key,
+    final key = 'qr-pay-$token-${DateTime.now().microsecondsSinceEpoch}';
+    final payment = await context.read<QrMerchantPayBloc>().runFor<QrPaymentResult?>(
+      QrMerchantPayWalletRequested(
+        token: token,
+        walletCardId: card.id,
+        idempotencyKey: key,
+      ),
     );
-
-    if (!mounted) return;
-    await result.when(
-      success: (payment) async {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pago realizado correctamente.')),
-        );
-        final details = await _details;
-        if (!mounted) return;
-        await processLoyaltyAfterPurchase(
+    if (!context.mounted) return;
+    if (payment == null) {
+      final failure = context.read<QrMerchantPayBloc>().state.failure;
+      if (failure == null || !context.mounted) return;
+      final message = UserErrorMessage.from(failure);
+      if (message.toLowerCase().contains('saldo')) {
+        await showInsufficientBalanceDialog(context);
+      } else {
+        ScaffoldMessenger.of(
           context,
-          amount: payment.amount ?? details.amount,
-          businessId: details.businessId,
-          paymentIntentId: payment.paymentIntentId,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Pago realizado correctamente.')),
+    );
+    final details = context.read<QrMerchantPayBloc>().state.details;
+    if (details == null || !context.mounted) return;
+    await processLoyaltyAfterPurchase(
+      context,
+      amount: payment.amount ?? details.amount,
+      businessId: details.businessId,
+      paymentIntentId: payment.paymentIntentId,
+    );
+    final receiptId = payment.receiptLookupId;
+    if (receiptId != null && receiptId.isNotEmpty && context.mounted) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ReceiptDetailPage(id: receiptId),
+        ),
+      );
+    }
+    if (context.mounted) Navigator.of(context).pop(true);
+  }
+
+  Future<void> _payWithMercadoPago(BuildContext context) async {
+    final key = 'qr-mp-$token-${DateTime.now().microsecondsSinceEpoch}';
+    final payment = await context
+        .read<QrMerchantPayBloc>()
+        .runFor<QrPaymentResult?>(
+          QrMerchantPayMercadoPagoRequested(token: token, idempotencyKey: key),
         );
-        final receiptId = payment.receiptLookupId;
-        if (receiptId != null && receiptId.isNotEmpty && mounted) {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ReceiptDetailPage(id: receiptId),
-            ),
-          );
-        }
-        if (mounted) Navigator.of(context).pop(true);
-      },
-      failure: (error) async {
-        final message = UserErrorMessage.from(error);
-        if (message.toLowerCase().contains('saldo')) {
-          await showInsufficientBalanceDialog(context);
-        } else {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(message)));
-        }
-      },
-    );
-    if (mounted) setState(() => _paying = false);
+    if (!context.mounted) return;
+    if (payment != null) {
+      final url = payment.checkoutUrl;
+      if (url != null && url.isNotEmpty) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      }
+      if (context.mounted) Navigator.of(context).pop(true);
+      return;
+    }
+    final failure = context.read<QrMerchantPayBloc>().state.failure;
+    if (failure == null || !context.mounted) return;
+    if (UserErrorMessage.isCrossBorderError(failure)) {
+      await _offerWalletFallback(context, failure);
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(failure))));
+    }
   }
 
-  Future<void> _payWithMercadoPago(QrPaymentDetails details) async {
-    setState(() => _paying = true);
-    final key =
-        'qr-mp-${widget.token}-${DateTime.now().microsecondsSinceEpoch}';
-    final result = await getIt<QrScanRepository>().payWithMercadoPago(
-      token: widget.token,
-      idempotencyKey: key,
-    );
-    if (!mounted) return;
-    await result.when(
-      success: (payment) async {
-        final url = payment.checkoutUrl;
-        if (url != null && url.isNotEmpty) {
-          await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-        }
-        if (mounted) Navigator.of(context).pop(true);
-      },
-      failure: (error) async {
-        if (UserErrorMessage.isCrossBorderError(error)) {
-          await _offerWalletFallback(error);
-        } else {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-        }
-      },
-    );
-    if (mounted) setState(() => _paying = false);
-  }
-
-  Future<void> _offerWalletFallback(Object error) async {
+  Future<void> _offerWalletFallback(BuildContext context, Object error) async {
     final useWallet = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -170,33 +140,35 @@ class _QrMerchantPayPageState extends State<QrMerchantPayPage> {
         ],
       ),
     );
-    if (useWallet == true && mounted) {
-      await _pay();
+    if (useWallet == true && context.mounted) {
+      await _pay(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Pagar comercio')),
-      body: FutureBuilder<QrPaymentDetails>(
-        future: _details,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return Center(
+    return BlocBuilder<QrMerchantPayBloc, QrMerchantPayState>(
+      builder: (context, state) {
+        final details = state.details;
+        if (state.status == QrMerchantPayStatus.initial ||
+            state.status == QrMerchantPayStatus.loading) {
+          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        if (details == null) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Pagar comercio')),
+            body: Center(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Text(UserErrorMessage.from(snapshot.error!)),
+                child: Text(state.errorMessage ?? 'No pudimos cargar el pago.'),
               ),
-            );
-          }
-
-          final details = snapshot.data!;
-          if (!details.canPay) {
-            return Center(
+            ),
+          );
+        }
+        if (!details.canPay) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Pagar comercio')),
+            body: Center(
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Text(
@@ -205,11 +177,13 @@ class _QrMerchantPayPageState extends State<QrMerchantPayPage> {
                       : 'Este QR ya fue utilizado o no esta disponible.',
                 ),
               ),
-            );
-          }
-
-          return AbsorbPointer(
-            absorbing: _paying,
+            ),
+          );
+        }
+        return Scaffold(
+          appBar: AppBar(title: const Text('Pagar comercio')),
+          body: AbsorbPointer(
+            absorbing: state.paying,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: CiervoCard(
@@ -238,11 +212,11 @@ class _QrMerchantPayPageState extends State<QrMerchantPayPage> {
                     ],
                     const SizedBox(height: AppSpacing.lg),
                     DropdownButtonFormField<WalletCard>(
-                      value: _selectedCard,
+                      value: state.selectedCard,
                       decoration: const InputDecoration(
                         labelText: 'Tarjeta wallet',
                       ),
-                      items: _cards
+                      items: state.cards
                           .map(
                             (card) => DropdownMenuItem(
                               value: card,
@@ -252,35 +226,40 @@ class _QrMerchantPayPageState extends State<QrMerchantPayPage> {
                             ),
                           )
                           .toList(),
-                      onChanged: _paying
+                      onChanged: state.paying
                           ? null
-                          : (value) => setState(() => _selectedCard = value),
+                          : (value) {
+                              if (value == null) return;
+                              context.read<QrMerchantPayBloc>().add(
+                                QrMerchantPayCardSelected(value.id),
+                              );
+                            },
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     CiervoButton(
-                      label: _paying ? 'Procesando' : 'Pagar con wallet',
+                      label: state.paying ? 'Procesando' : 'Pagar con wallet',
                       icon: Icons.payments_outlined,
-                      state: _paying
+                      state: state.paying
                           ? CiervoButtonState.loading
                           : CiervoButtonState.normal,
-                      onPressed: _pay,
+                      onPressed: () => _pay(context),
                     ),
                     const SizedBox(height: AppSpacing.sm),
                     CiervoButton(
                       label: 'Pagar con Mercado Pago',
                       icon: Icons.account_balance_wallet_outlined,
                       variant: CiervoButtonVariant.secondary,
-                      onPressed: _paying
+                      onPressed: state.paying
                           ? null
-                          : () => _payWithMercadoPago(details),
+                          : () => _payWithMercadoPago(context),
                     ),
                   ],
                 ),
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
   }
 }

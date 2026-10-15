@@ -1,26 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/errors/user_error_message.dart';
-import '../../../chat/domain/entities/chat_conversation.dart';
+import '../../../../core/di/service_locator.dart';
 import '../../../chat/domain/repositories/chat_repository.dart';
 import '../../domain/models/movie_models.dart';
+import '../bloc/movie_share_bloc.dart';
 
 Future<bool?> showMovieShareSheet({
   required BuildContext context,
   required MovieSummary movie,
-  required ChatRepository repository,
 }) => showModalBottomSheet<bool>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => _MovieShareSheet(movie: movie, repository: repository),
+  builder: (_) => BlocProvider(
+    create: (_) =>
+        MovieShareBloc(getIt<ChatRepository>())..add(const MovieShareStarted()),
+    child: _MovieShareSheet(movie: movie),
+  ),
 );
 
 class _MovieShareSheet extends StatefulWidget {
-  const _MovieShareSheet({required this.movie, required this.repository});
+  const _MovieShareSheet({required this.movie});
 
   final MovieSummary movie;
-  final ChatRepository repository;
 
   @override
   State<_MovieShareSheet> createState() => _MovieShareSheetState();
@@ -28,16 +31,6 @@ class _MovieShareSheet extends StatefulWidget {
 
 class _MovieShareSheetState extends State<_MovieShareSheet> {
   final _message = TextEditingController();
-  List<ChatConversation> _conversations = const [];
-  bool _loading = true;
-  String? _sharingId;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
 
   @override
   void dispose() {
@@ -45,102 +38,69 @@ class _MovieShareSheetState extends State<_MovieShareSheet> {
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await widget.repository.conversations();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _conversations = items.where((item) => item.canSend).toList();
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
-
-  Future<void> _share(ChatConversation conversation) async {
-    setState(() {
-      _sharingId = conversation.id;
-      _error = null;
-    });
-    final result = await widget.repository.shareMovie(
-      movieId: widget.movie.id,
-      conversationId: conversation.id,
-      message: _message.text,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (_) => Navigator.of(context).pop(true),
-      failure: (error) => setState(() {
-        _sharingId = null;
-        _error = UserErrorMessage.from(error);
-      }),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .68,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Compartir “${widget.movie.title}”',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _message,
-              maxLength: 500,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                labelText: 'Mensaje (opcional)',
-                hintText: 'Agrega un comentario',
+  Widget build(BuildContext context) => BlocConsumer<MovieShareBloc, MovieShareState>(
+    listenWhen: (previous, current) => !previous.shared && current.shared,
+    listener: (context, state) => Navigator.of(context).pop(true),
+    builder: (context, state) => SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .68,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Compartir “${widget.movie.title}”',
+                style: Theme.of(context).textTheme.titleLarge,
               ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _message,
+                maxLength: 500,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Mensaje (opcional)',
+                  hintText: 'Agrega un comentario',
                 ),
               ),
-            Expanded(child: _body()),
-          ],
+              if (state.errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    state.errorMessage!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
+              Expanded(child: _body(state)),
+            ],
+          ),
         ),
       ),
     ),
   );
 
-  Widget _body() {
-    if (_loading) {
+  Widget _body(MovieShareState state) {
+    if (state.loading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (_error != null && _conversations.isEmpty) {
+    if (state.errorMessage != null && state.conversations.isEmpty) {
       return Center(
         child: OutlinedButton.icon(
-          onPressed: _load,
+          onPressed: () => context.read<MovieShareBloc>().add(
+            const MovieShareStarted(),
+          ),
           icon: const Icon(Icons.refresh),
           label: const Text('Reintentar'),
         ),
       );
     }
-    if (_conversations.isEmpty) {
+    if (state.conversations.isEmpty) {
       return const Center(
         child: Text(
           'No tienes conversaciones abiertas disponibles.',
@@ -149,11 +109,11 @@ class _MovieShareSheetState extends State<_MovieShareSheet> {
       );
     }
     return ListView.separated(
-      itemCount: _conversations.length,
+      itemCount: state.conversations.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
-        final conversation = _conversations[index];
-        final sharing = _sharingId == conversation.id;
+        final conversation = state.conversations[index];
+        final sharing = state.sharingId == conversation.id;
         return ListTile(
           leading: const CircleAvatar(child: Icon(Icons.chat_outlined)),
           title: Text(conversation.title),
@@ -164,8 +124,14 @@ class _MovieShareSheetState extends State<_MovieShareSheet> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.send_outlined),
-          enabled: _sharingId == null,
-          onTap: () => _share(conversation),
+          enabled: state.sharingId == null,
+          onTap: () => context.read<MovieShareBloc>().add(
+            MovieShareSubmit(
+              movieId: widget.movie.id,
+              conversationId: conversation.id,
+              message: _message.text,
+            ),
+          ),
         );
       },
     );

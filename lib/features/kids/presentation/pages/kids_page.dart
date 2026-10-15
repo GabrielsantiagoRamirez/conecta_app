@@ -10,7 +10,7 @@ import '../../../../core/di/service_locator.dart';
 import '../../../../core/kids/selected_kid_context.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../../core/widgets/membership_upgrade_dialog.dart';
-import '../../../memberships/presentation/cubit/membership_cubit.dart';
+import '../../../memberships/presentation/bloc/membership_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radii.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -24,8 +24,8 @@ import '../../../family_payments/presentation/pages/kid_parental_rules_hub_page.
 import '../../../family_payments/presentation/pages/parent_payment_history_page.dart';
 import '../../domain/entities/child_profile.dart';
 import '../../domain/repositories/kids_repository.dart';
-import '../cubit/kids_cubit.dart';
-import '../cubit/kids_state.dart';
+import '../bloc/kids_bloc.dart';
+import '../bloc/kids_state.dart';
 import 'allowed_businesses_page.dart';
 import 'allowed_categories_page.dart';
 import 'child_spending_limits_page.dart';
@@ -44,7 +44,7 @@ class KidsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => KidsCubit(getIt<KidsRepository>())..loadChildren(),
+      create: (_) => KidsBloc(getIt<KidsRepository>())..add(KidsLoadChildren()),
       child: const _KidsView(),
     );
   }
@@ -55,7 +55,7 @@ class _KidsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<KidsCubit, KidsState>(
+    return BlocConsumer<KidsBloc, KidsState>(
       listener: (context, state) {
         final message = state.errorMessage ?? state.successMessage;
         if (message != null) {
@@ -72,7 +72,7 @@ class _KidsView extends StatelessWidget {
               : AppColors.dayBackground,
           appBar: AppBar(title: const Text('Ciervo Kids')),
           body: RefreshIndicator(
-            onRefresh: context.read<KidsCubit>().loadChildren,
+            onRefresh: () => context.read<KidsBloc>().run(KidsLoadChildren()),
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               children: [
@@ -83,7 +83,7 @@ class _KidsView extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
                 OutlinedButton.icon(
                   icon: const Icon(Icons.family_restroom_outlined),
-                  label: const Text('Solicitudes Pinduck'),
+                  label: const Text('Solicitudes Pindunk'),
                   onPressed: () => context.push('/master/payment-requests'),
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -95,7 +95,7 @@ class _KidsView extends StatelessWidget {
                       '/master/kids/create',
                     );
                     if (createdKidId != null && context.mounted) {
-                      context.read<KidsCubit>().loadChildren();
+                      context.read<KidsBloc>().add(KidsLoadChildren());
                     }
                   },
                 ),
@@ -127,7 +127,9 @@ class _KidsView extends StatelessWidget {
                   CiervoErrorState(
                     title: 'No pudimos cargar Ciervo Kids',
                     description: state.errorMessage ?? 'Intenta nuevamente.',
-                    onRetry: context.read<KidsCubit>().loadChildren,
+                    onRetry: () {
+                      context.read<KidsBloc>().add(KidsLoadChildren());
+                    },
                   )
                 else if (state.children.isEmpty)
                   _KidsEmptyPanel(onAdd: () => _openChildForm(context))
@@ -155,7 +157,7 @@ class _KidsView extends StatelessWidget {
                         ),
                       );
                       if (linked == true && context.mounted) {
-                        context.read<KidsCubit>().loadChildren();
+                        context.read<KidsBloc>().add(KidsLoadChildren());
                       }
                     },
                   ),
@@ -342,8 +344,9 @@ class KidsDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => KidsCubit(getIt<KidsRepository>())..loadChild(childId),
-      child: BlocBuilder<KidsCubit, KidsState>(
+      create: (_) =>
+          KidsBloc(getIt<KidsRepository>())..add(KidsLoadChild(childId)),
+      child: BlocBuilder<KidsBloc, KidsState>(
         builder: (context, state) {
           final child = state.selectedChild;
           return Scaffold(
@@ -359,8 +362,9 @@ class KidsDetailPage extends StatelessWidget {
                     child: CiervoErrorState(
                       title: 'No pudimos cargar el menor',
                       description: state.errorMessage ?? 'Intenta nuevamente.',
-                      onRetry: () =>
-                          context.read<KidsCubit>().loadChild(childId),
+                      onRetry: () {
+                        context.read<KidsBloc>().add(KidsLoadChild(childId));
+                      },
                     ),
                   )
                 : ListView(
@@ -401,9 +405,11 @@ class KidsDetailPage extends StatelessWidget {
                                 ),
                               );
                           if (updated == true && context.mounted) {
-                            await context.read<KidsCubit>().loadChild(childId);
+                            await context.read<KidsBloc>().run(
+                              KidsLoadChild(childId),
+                            );
                             if (context.mounted) {
-                              context.read<KidsCubit>().loadChildren();
+                              context.read<KidsBloc>().add(KidsLoadChildren());
                             }
                           }
                         },
@@ -493,7 +499,9 @@ class KidsDetailPage extends StatelessWidget {
                                 ),
                               );
                           if (updated == true && context.mounted) {
-                            context.read<KidsCubit>().loadChild(childId);
+                            context.read<KidsBloc>().add(
+                              KidsLoadChild(childId),
+                            );
                           }
                         },
                       ),
@@ -510,7 +518,9 @@ class KidsDetailPage extends StatelessWidget {
                                 ),
                               );
                           if (updated == true && context.mounted) {
-                            context.read<KidsCubit>().loadChild(childId);
+                            context.read<KidsBloc>().add(
+                              KidsLoadChild(childId),
+                            );
                           }
                         },
                       ),
@@ -577,7 +587,9 @@ class KidsDetailPage extends StatelessWidget {
                             ),
                           );
                           if (confirmed != true || !context.mounted) return;
-                          await context.read<KidsCubit>().deleteChild(childId);
+                          await context.read<KidsBloc>().run(
+                            KidsDeleteChild(childId),
+                          );
                           if (!context.mounted) return;
                           final kidContext = getIt<SelectedKidContext>();
                           if (kidContext.kidId == childId) {
@@ -608,10 +620,12 @@ class _DetailsCard extends StatelessWidget {
       imageQuality: 85,
     );
     if (file == null || !context.mounted) return;
-    await context.read<KidsCubit>().uploadChildPhoto(
-      childId: childId,
-      path: file.path,
-      fileName: file.name,
+    await context.read<KidsBloc>().run(
+      KidsUploadChildPhoto(
+        childId: childId,
+        path: file.path,
+        fileName: file.name,
+      ),
     );
   }
 
@@ -625,7 +639,9 @@ class _DetailsCard extends StatelessWidget {
             ChildProfileAvatar(
               child: child,
               radius: 32,
-              onRetry: () => context.read<KidsCubit>().loadChild(childId),
+              onRetry: () {
+                context.read<KidsBloc>().add(KidsLoadChild(childId));
+              },
             ),
             const SizedBox(width: AppSpacing.sm),
             IconButton.filledTonal(
@@ -695,8 +711,8 @@ class _PermissionCard extends StatelessWidget {
 }
 
 Future<void> _openChildForm(BuildContext context) async {
-  final membership = context.read<MembershipCubit>().state;
-  final childrenCount = context.read<KidsCubit>().state.children.length;
+  final membership = context.read<MembershipBloc>().state;
+  final childrenCount = context.read<KidsBloc>().state.children.length;
   if (membership.isLoaded && !membership.canAddKidProfile(childrenCount)) {
     await showMembershipUpgradeDialog(
       context,
@@ -708,6 +724,6 @@ Future<void> _openChildForm(BuildContext context) async {
     context,
   ).push<bool>(MaterialPageRoute(builder: (_) => const ChildFormPage()));
   if (updated == true && context.mounted) {
-    context.read<KidsCubit>().loadChildren();
+    context.read<KidsBloc>().add(KidsLoadChildren());
   }
 }

@@ -22,6 +22,7 @@ abstract interface class KidsRepository {
     String childId,
     List<String> businessIds,
   );
+  Future<Result<void>> addAllowedBusiness(String childId, int businessId);
   Future<Result<List<dynamic>>> allowedCategories(String childId);
   Future<Result<List<dynamic>>> categoryCandidates(String childId);
   Future<Result<void>> saveAllowedCategories(
@@ -91,6 +92,12 @@ abstract interface class KidsRepository {
     required String childWalletCardId,
     required String cardUid,
     required String label,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   });
 
   Future<Result<String>> generateChildNfcPublicId({

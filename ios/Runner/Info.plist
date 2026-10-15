@@ -7,9 +7,11 @@
 	<key>GMSApiKey</key>
 	<string>$(GOOGLE_MAPS_API_KEY)</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Ciervo usa las fotos que elijas para tu perfil y para adjuntar imágenes de identidad, licencia, vehículo y documentos de CIERVO MOVE.</string>
+	<string>Ciervo usa las fotos que elijas para tu perfil y para adjuntar imágenes en el chat.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ciervo usa la cámara para escanear códigos QR y capturar tu selfie, licencia, vehículo y documentos durante el registro de CIERVO MOVE.</string>
+	<string>Ciervo usa la cámara para escanear códigos QR, tu perfil y adjuntos del chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ciervo usa el micrófono para grabar notas de voz en el chat.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

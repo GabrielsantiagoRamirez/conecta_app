@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../core/country/country_registration.dart';
 import '../../core/di/service_locator.dart';
 import '../../features/exchange/data/exchange_rate_repository.dart';
+import '../../features/exchange/presentation/bloc/currency_catalog_bloc.dart';
 
 /// Monedas admitidas — cargadas desde `/api/catalogs/currencies`.
-class CurrencySelector extends StatefulWidget {
+class CurrencySelector extends StatelessWidget {
   const CurrencySelector({
     required this.value,
     required this.onChanged,
@@ -18,57 +20,55 @@ class CurrencySelector extends StatefulWidget {
   final String? countryCode;
 
   @override
-  State<CurrencySelector> createState() => _CurrencySelectorState();
-}
-
-class _CurrencySelectorState extends State<CurrencySelector> {
-  List<String> _currencies = const ['COP', 'CLP', 'USD'];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadCurrencies();
-  }
-
-  Future<void> _loadCurrencies() async {
-    final result = await getIt<ExchangeRateRepository>().getCurrencies();
-    if (!mounted) return;
-    result.when(
-      success: (catalog) {
-        final codes = catalog.currencyCodes;
-        setState(() {
-          _loading = false;
-          if (codes.isNotEmpty) _currencies = codes;
-        });
-      },
-      failure: (_) => setState(() => _loading = false),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => CurrencyCatalogBloc(getIt<ExchangeRateRepository>())
+        ..add(const CurrencyCatalogLoad()),
+      child: _CurrencyDropdown(
+        value: value,
+        onChanged: onChanged,
+        countryCode: countryCode,
+      ),
     );
   }
+}
+
+class _CurrencyDropdown extends StatelessWidget {
+  const _CurrencyDropdown({
+    required this.value,
+    required this.onChanged,
+    required this.countryCode,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+  final String? countryCode;
 
   @override
   Widget build(BuildContext context) {
-    final suggested = defaultCurrencyForCountry(widget.countryCode);
-    final selected = _currencies.contains(widget.value)
-        ? widget.value
-        : suggested;
-
-    return DropdownButtonFormField<String>(
-      value: selected,
-      decoration: InputDecoration(
-        labelText: _loading ? 'Moneda (cargando…)' : 'Moneda',
-        prefixIcon: const Icon(Icons.payments_outlined),
-      ),
-      items: _currencies
-          .map(
-            (code) => DropdownMenuItem(value: code, child: Text(_label(code))),
-          )
-          .toList(),
-      onChanged: _loading
-          ? null
-          : (selectedCode) {
-              if (selectedCode != null) widget.onChanged(selectedCode);
-            },
+    return BlocBuilder<CurrencyCatalogBloc, CurrencyCatalogState>(
+      builder: (context, state) {
+        final suggested = defaultCurrencyForCountry(countryCode);
+        final selected = state.currencies.contains(value) ? value : suggested;
+        return DropdownButtonFormField<String>(
+          value: selected,
+          decoration: InputDecoration(
+            labelText: state.loading ? 'Moneda (cargando…)' : 'Moneda',
+            prefixIcon: const Icon(Icons.payments_outlined),
+          ),
+          items: state.currencies
+              .map(
+                (code) =>
+                    DropdownMenuItem(value: code, child: Text(_label(code))),
+              )
+              .toList(),
+          onChanged: state.loading
+              ? null
+              : (selectedCode) {
+                  if (selectedCode != null) onChanged(selectedCode);
+                },
+        );
+      },
     );
   }
 

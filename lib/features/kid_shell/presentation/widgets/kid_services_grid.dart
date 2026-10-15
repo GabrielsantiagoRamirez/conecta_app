@@ -4,13 +4,16 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_radii.dart';
+import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../../../shared/widgets/staggered_reveal.dart';
 import '../../../kid_businesses/presentation/pages/kid_businesses_page.dart';
+import '../../../friends/presentation/pages/friends_page.dart';
 import '../../../kid_family_chat/presentation/pages/kid_family_page.dart';
 import '../../../kid_nfc/presentation/pages/kid_nfc_device_registration_page.dart';
 import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_list_page.dart';
 import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
 import '../../../kid_wallet/presentation/pages/kid_wallet_page.dart';
+import '../../../payment_engine/presentation/pages/payment_engine_home_page.dart';
 import '../../../wallet/presentation/widgets/ciervo_digital_card.dart';
 
 /// Accesos rápidos del ecosistema CIERVO adaptados a la app Kids.
@@ -85,8 +88,17 @@ class KidServicesGrid extends StatelessWidget {
         onTap: () => _push(context, const KidPayForMeRequestPage()),
       ),
       _ServiceTileData(
+        title: 'Link de pago',
+        subtitle: 'Pide a tu tutor',
+        icon: Icons.qr_code_2_outlined,
+        onTap: () => _push(
+          context,
+          const PaymentEngineHomePage(forKids: true),
+        ),
+      ),
+      _ServiceTileData(
         title: 'Mis solicitudes',
-        subtitle: 'Ver pedidos Pinduck',
+        subtitle: 'Ver pedidos Pindunk',
         icon: Icons.family_restroom_outlined,
         onTap: () => _push(context, const KidPayForMeListPage()),
       ),
@@ -104,13 +116,19 @@ class KidServicesGrid extends StatelessWidget {
         onTap: () => _push(context, const KidFamilyPage()),
       ),
       _ServiceTileData(
+        title: 'Amigos',
+        subtitle: 'Kids y tutores',
+        icon: Icons.people_outline,
+        onTap: () => _push(context, const FriendsPage()),
+      ),
+      _ServiceTileData(
         title: 'Tarjetas y NFC',
         subtitle: 'Registrar dispositivo',
         icon: Icons.credit_card_outlined,
         onTap: () => _push(context, const KidNfcDeviceRegistrationPage()),
       ),
       _ServiceTileData(
-        title: 'Pagar con NFC',
+        title: 'Tap Pay',
         subtitle: 'Elige un comercio',
         icon: Icons.contactless_outlined,
         onTap: () {
@@ -212,17 +230,7 @@ class _ServiceTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (tile.useCiervoLogo)
-                        Image.asset(
-                          'assets/branding/ciervo_head_gold.png',
-                          width: _logoSize,
-                          height: _logoSize,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.pets,
-                            color: CiervoBrandColors.gold,
-                            size: _iconSize,
-                          ),
-                        )
+                        const CiervoLogoMark(size: _logoSize)
                       else
                         Icon(
                           tile.icon ?? Icons.apps,
@@ -261,16 +269,7 @@ class _ServiceTile extends StatelessWidget {
                 Positioned(
                   top: 6,
                   right: 6,
-                  child: Image.asset(
-                    'assets/branding/ciervo_head_gold.png',
-                    width: 18,
-                    height: 18,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.pets,
-                      size: 14,
-                      color: CiervoBrandColors.gold,
-                    ),
-                  ),
+                  child: CiervoLogoMark(size: 18),
                 ),
             ],
           ),

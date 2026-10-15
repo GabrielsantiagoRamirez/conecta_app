@@ -1,87 +1,112 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
-import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../data/transport_repository.dart';
+import '../bloc/transport_bloc.dart';
 
-class TransportPage extends StatefulWidget {
+class TransportPage extends StatelessWidget {
   const TransportPage({super.key});
 
   @override
-  State<TransportPage> createState() => _TransportPageState();
-}
-
-class _TransportPageState extends State<TransportPage> {
-  late Future<_TransportState> _state;
-  bool _creating = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  void _reload() {
-    setState(() => _state = _load());
-  }
-
-  Future<_TransportState> _load() async {
-    final repository = getIt<TransportRepository>();
-    final cards = await repository.cards();
-    final discounts = await repository.discounts();
-    return _TransportState(
-      cards: cards.when(success: (v) => v, failure: (_) => const []),
-      discounts: discounts.when(success: (v) => v, failure: (_) => const []),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => TransportBloc(getIt<TransportRepository>())
+        ..add(const TransportStarted()),
+      child: const _TransportView(),
     );
   }
+}
+
+class _TransportView extends StatelessWidget {
+  const _TransportView();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Transporte')),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _creating ? null : _createCard,
-      icon: _creating
-          ? const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : const Icon(Icons.add_card_outlined),
-      label: Text(_creating ? 'Creando…' : 'Nueva tarjeta'),
-    ),
-    body: FutureBuilder<_TransportState>(
-      future: _state,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoLoadingState();
-        }
-        if (snapshot.hasError) {
-          return Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: CiervoErrorState(
-              title: 'No pudimos cargar transporte',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: _reload,
+  Widget build(BuildContext context) {
+    return BlocConsumer<TransportBloc, TransportState>(
+      listenWhen: (previous, current) => previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final validation = state.validation;
+        if (validation != null) {
+          showDialog<void>(
+            context: context,
+            builder: (_) => AlertDialog(
+              icon: const Icon(Icons.verified_outlined),
+              title: const Text('Validación exitosa'),
+              content: Text(
+                '${validation['msg'] ?? validation['message'] ?? 'Tu tarjeta fue validada correctamente.'}',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cerrar'),
+                ),
+              ],
             ),
           );
+          return;
         }
-        final state = snapshot.data ?? const _TransportState();
-        final moduleStatus = state.cards
-            .map((card) => card.moduleStatus)
-            .whereType<String>()
-            .firstOrNull;
-        final isPilot = moduleStatus?.toLowerCase() == 'pilot';
-        return RefreshIndicator(
-          onRefresh: () async => _reload(),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        final loading =
+            state.status == TransportStatus.initial ||
+            state.status == TransportStatus.loading;
+        return Scaffold(
+          appBar: AppBar(title: const Text('Transporte')),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: state.creating
+                ? null
+                : () => context.read<TransportBloc>().add(
+                    const TransportCreateCard(),
+                  ),
+            icon: state.creating
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_card_outlined),
+            label: Text(state.creating ? 'Creando…' : 'Nueva tarjeta'),
+          ),
+          body: loading && state.cards.isEmpty
+              ? const CiervoLoadingState()
+              : RefreshIndicator(
+                  onRefresh: () async => context.read<TransportBloc>().add(
+                    const TransportStarted(),
+                  ),
+                  child: _TransportBody(state: state),
+                ),
+        );
+      },
+    );
+  }
+}
+
+class _TransportBody extends StatelessWidget {
+  const _TransportBody({required this.state});
+
+  final TransportState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final moduleStatus = state.cards
+        .map((card) => card.moduleStatus)
+        .whereType<String>()
+        .firstOrNull;
+    final isPilot = moduleStatus?.toLowerCase() == 'pilot';
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      children: [
               if (isPilot)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -140,7 +165,9 @@ class _TransportPageState extends State<TransportPage> {
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: _CardTile(
                       card: card,
-                      onValidate: () => _validate(card.id),
+                      onValidate: () => context.read<TransportBloc>().add(
+                        TransportValidate(card.id),
+                      ),
                     ),
                   ),
                 ),
@@ -178,53 +205,6 @@ class _TransportPageState extends State<TransportPage> {
                   ),
                 ),
             ],
-          ),
-        );
-      },
-    ),
-  );
-
-  Future<void> _createCard() async {
-    setState(() => _creating = true);
-    final result = await getIt<TransportRepository>().createCard();
-    if (!mounted) return;
-    setState(() => _creating = false);
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Tarjeta creada correctamente.')),
-        );
-        _reload();
-      },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
-  }
-
-  Future<void> _validate(String cardId) async {
-    final result = await getIt<TransportRepository>().validate(cardId);
-    if (!mounted) return;
-    result.when(
-      success: (value) => showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          icon: const Icon(Icons.verified_outlined),
-          title: const Text('Validación exitosa'),
-          content: Text(
-            '${value['msg'] ?? value['message'] ?? 'Tu tarjeta fue validada correctamente.'}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cerrar'),
-            ),
-          ],
-        ),
-      ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
     );
   }
 }
@@ -287,9 +267,3 @@ class _CardTile extends StatelessWidget {
   }
 }
 
-class _TransportState {
-  const _TransportState({this.cards = const [], this.discounts = const []});
-
-  final List<TransportCard> cards;
-  final List<Map<String, dynamic>> discounts;
-}

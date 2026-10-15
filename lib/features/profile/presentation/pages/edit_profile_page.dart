@@ -14,8 +14,8 @@ import '../widgets/email_verification_sheet.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../../domain/repositories/profile_repository.dart';
-import '../cubit/profile_cubit.dart';
-import '../cubit/profile_state.dart';
+import '../bloc/profile_bloc.dart';
+import '../bloc/profile_state.dart';
 
 class EditProfilePage extends StatelessWidget {
   const EditProfilePage({required this.profile, super.key});
@@ -26,7 +26,7 @@ class EditProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) =>
-          ProfileCubit(getIt<ProfileRepository>(), getIt<WalletRepository>()),
+          ProfileBloc(getIt<ProfileRepository>(), getIt<WalletRepository>()),
       child: _EditProfileView(profile: profile),
     );
   }
@@ -71,7 +71,7 @@ class _EditProfileViewState extends State<_EditProfileView> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<ProfileCubit, ProfileState>(
+    return BlocConsumer<ProfileBloc, ProfileState>(
       listenWhen: (previous, current) =>
           previous.status != current.status ||
           previous.profile?.photoUrl != current.profile?.photoUrl,
@@ -315,19 +315,20 @@ class _EditProfileViewState extends State<_EditProfileView> {
       return;
     }
     if (!mounted) return;
-    await context.read<ProfileCubit>().uploadPhoto(
-      path: photo.path,
-      fileName: photo.name,
+    await context.read<ProfileBloc>().run(
+      ProfileUploadPhoto(path: photo.path, fileName: photo.name),
     );
   }
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
-    context.read<ProfileCubit>().updateProfile(
-      firstName: _firstName.text.trim(),
-      lastName: _lastName.text.trim(),
-      email: _email.text.trim(),
-      username: _username.text.trim(),
+    context.read<ProfileBloc>().add(
+      ProfileUpdate(
+        firstName: _firstName.text.trim(),
+        lastName: _lastName.text.trim(),
+        email: _email.text.trim(),
+        username: _username.text.trim(),
+      ),
     );
   }
 }

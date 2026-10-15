@@ -11,6 +11,7 @@ class HomeTopBar extends StatelessWidget {
     required this.mode,
     required this.onModeChanged,
     required this.onOpenFilters,
+    this.onOpenAi,
     this.activeFilterCount = 0,
     super.key,
   });
@@ -18,6 +19,7 @@ class HomeTopBar extends StatelessWidget {
   final ExperienceMode mode;
   final ValueChanged<ExperienceMode> onModeChanged;
   final VoidCallback onOpenFilters;
+  final VoidCallback? onOpenAi;
   final int activeFilterCount;
 
   @override
@@ -29,6 +31,11 @@ class HomeTopBar extends StatelessWidget {
           children: [
             const Text('CIERVO', style: AppTextStyles.title),
             const Spacer(),
+            IconButton(
+              tooltip: 'Ciervo AI',
+              onPressed: onOpenAi,
+              icon: const Icon(Icons.auto_awesome),
+            ),
             Badge(
               isLabelVisible: activeFilterCount > 0,
               label: Text('$activeFilterCount'),
@@ -61,7 +68,7 @@ class _ExperienceModeToggle extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: isDay ? const Color(0xFFF0E8D4) : const Color(0xFF151516),
-        borderRadius: AppRadii.chip,
+        borderRadius: AppRadii.control,
         border: Border.all(color: AppColors.primary.withValues(alpha: 0.45)),
       ),
       child: Row(
@@ -104,7 +111,7 @@ class _Segment extends StatelessWidget {
         : AppColors.textMuted;
     return InkWell(
       onTap: onTap,
-      borderRadius: AppRadii.chip,
+      borderRadius: AppRadii.control,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
@@ -114,7 +121,7 @@ class _Segment extends StatelessWidget {
                   colors: [AppColors.primaryHigh, AppColors.goldDark],
                 )
               : null,
-          borderRadius: AppRadii.chip,
+          borderRadius: AppRadii.control,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

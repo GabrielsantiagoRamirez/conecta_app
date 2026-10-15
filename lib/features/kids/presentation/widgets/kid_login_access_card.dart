@@ -6,7 +6,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../domain/entities/child_profile.dart';
-import '../cubit/kids_cubit.dart';
+import '../bloc/kids_bloc.dart';
 
 class KidLoginAccessCard extends StatefulWidget {
   const KidLoginAccessCard({
@@ -60,10 +60,12 @@ class _KidLoginAccessCardState extends State<KidLoginAccessCard> {
       );
       return;
     }
-    await context.read<KidsCubit>().createKidAccount(
-      childId: widget.childId,
-      username: username,
-      pin: pin,
+    await context.read<KidsBloc>().run(
+      KidsCreateKidAccount(
+        childId: widget.childId,
+        username: username,
+        pin: pin,
+      ),
     );
   }
 
@@ -75,9 +77,8 @@ class _KidLoginAccessCardState extends State<KidLoginAccessCard> {
       );
       return;
     }
-    await context.read<KidsCubit>().updateKidPin(
-      childId: widget.childId,
-      pin: pin,
+    await context.read<KidsBloc>().run(
+      KidsUpdateKidPin(childId: widget.childId, pin: pin),
     );
     if (mounted) _newPinController.clear();
   }

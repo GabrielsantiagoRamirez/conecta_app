@@ -37,18 +37,7 @@ class UserSearchRepository {
           'pageSize': pageSize,
         },
       );
-      final value = unwrapApiResponse(response.data);
-      final itemsRaw = value is Map
-          ? (value['items'] ?? value['Items'] ?? value)
-          : value;
-      final items = (itemsRaw is List ? itemsRaw : unwrapApiList(response.data))
-          .whereType<Map>()
-          .map(
-            (item) =>
-                UserSearchResult.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .where((user) => user.userId.isNotEmpty)
-          .toList();
+      final items = _parseUsers(response.data);
       return Success(items);
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
@@ -72,19 +61,7 @@ class UserSearchRepository {
           if (country != null && country.isNotEmpty) 'country': country,
         },
       );
-      final value = unwrapApiResponse(response.data);
-      final itemsRaw = value is Map
-          ? (value['items'] ?? value['Items'] ?? value)
-          : value;
-      final items = (itemsRaw is List ? itemsRaw : unwrapApiList(response.data))
-          .whereType<Map>()
-          .map(
-            (item) =>
-                UserSearchResult.fromJson(Map<String, dynamic>.from(item)),
-          )
-          .where((user) => user.userId.isNotEmpty)
-          .toList();
-      return Success(items);
+      return Success(_parseUsers(response.data));
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
         return const Success([]);
@@ -93,5 +70,42 @@ class UserSearchRepository {
     } catch (error) {
       return Failure(ErrorMapper.fromObject(error));
     }
+  }
+
+  Future<Result<List<UserSearchResult>>> contacts({
+    String? query,
+    int take = 50,
+  }) async {
+    try {
+      final response = await _client.dio.get<dynamic>(
+        '/api/users/contacts',
+        queryParameters: {
+          'take': take,
+          if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        },
+      );
+      return Success(_parseUsers(response.data));
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) {
+        return const Success([]);
+      }
+      return Failure(ErrorMapper.fromObject(error));
+    } catch (error) {
+      return Failure(ErrorMapper.fromObject(error));
+    }
+  }
+
+  List<UserSearchResult> _parseUsers(dynamic data) {
+    final value = unwrapApiResponse(data);
+    final itemsRaw = value is Map
+        ? (value['items'] ?? value['Items'] ?? value)
+        : value;
+    return (itemsRaw is List ? itemsRaw : unwrapApiList(data))
+        .whereType<Map>()
+        .map(
+          (item) => UserSearchResult.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .where((user) => user.userId.isNotEmpty)
+        .toList();
   }
 }

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/experience/experience_mode.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_component_styles.dart';
 import '../../../../core/theme/app_radii.dart';
@@ -13,6 +13,9 @@ import '../../../../core/utils/ciervo_share.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_chip_tag.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
+import '../../../users/domain/entities/user_search_result.dart';
+import '../../../users/presentation/pages/user_search_page.dart';
+import '../../../loyalty/presentation/widgets/loyalty_offers_panel.dart';
 import '../../../home/domain/entities/home_place.dart';
 import '../../../chat/domain/repositories/chat_repository.dart';
 import '../../../chat/presentation/pages/chat_conversation_page.dart';
@@ -20,20 +23,16 @@ import '../../../bonuses/presentation/pages/bonus_detail_page.dart';
 import '../../../campaigns/presentation/widgets/paid_campaign_banner_section.dart';
 import '../../../favorites/presentation/widgets/favorite_ciervo_button.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/country/country_registration.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../core/location/app_location.dart';
-import '../../../../core/result/result.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../data/business_detail_repository.dart';
 import '../../data/review_repository.dart';
 import '../../domain/entities/place_detail.dart';
+import '../bloc/place_detail_bloc.dart';
 import '../../../location/data/client_location_repository.dart';
 import '../../../kids/domain/entities/child_profile.dart';
 import '../../../kids/domain/repositories/kids_repository.dart';
-import '../../../master_kids/data/repositories/master_kids_repository.dart';
-import '../../../master_kids/domain/models/master_kids_models.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../widgets/place_detail_location_card.dart';
 import '../widgets/place_detail_promotion_card.dart';
@@ -45,127 +44,120 @@ import '../../../delivery/presentation/pages/order_checkout_page.dart';
 import '../../../delivery/domain/entities/delivery_models.dart';
 import '../../../../shared/widgets/ciervo_image_viewer_page.dart';
 
-class PlaceDetailPage extends StatefulWidget {
+class PlaceDetailPage extends StatelessWidget {
   const PlaceDetailPage({required this.place, super.key});
 
   final HomePlace place;
 
   @override
-  State<PlaceDetailPage> createState() => _PlaceDetailPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          PlaceDetailBloc(
+            kids: getIt<KidsRepository>(),
+            profile: getIt<ProfileRepository>(),
+            location: getIt<ClientLocationRepository>(),
+            detail: getIt<BusinessDetailRepository>(),
+            chat: getIt<ChatRepository>(),
+            reviews: getIt<ReviewRepository>(),
+          )..add(
+            PlaceDetailStarted(
+              placeId: place.id,
+              placeName: place.name,
+              placeCountry: place.countryCode,
+              placeCity: place.city,
+            ),
+          ),
+      child: _PlaceDetailView(place: place),
+    );
+  }
 }
 
-class _PlaceDetailPageState extends State<PlaceDetailPage> {
-  List<BusinessProduct> _products = const [];
-  List<ReservableOption> _reservableOptions = const [];
-  BusinessPublicDetail? _publicDetail;
-  DeliveryAvailability? _deliveryAvailability;
-  AppLocation? _location;
-  String? _userCiervoCode;
-  List<PlaceReview> _reviews = const [];
-  double? _ratingAverage;
-  int? _reviewsCount;
-  bool _hasReviewed = false;
-  int? _userReviewId;
-  bool _loadingCapabilities = true;
-  List<ChildProfile> _children = const [];
-  bool _associatingKid = false;
+class _PlaceDetailView extends StatefulWidget {
+  const _PlaceDetailView({required this.place});
+
+  final HomePlace place;
 
   @override
-  void initState() {
-    super.initState();
-    _loadCapabilities();
-    _loadChildren();
-  }
+  State<_PlaceDetailView> createState() => _PlaceDetailViewState();
+}
 
-  Future<void> _loadChildren() async {
-    final result = await getIt<KidsRepository>().children();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _children = items.where((child) => child.isActive).toList();
-      }),
-      failure: (_) {},
-    );
-  }
+class _PlaceDetailViewState extends State<_PlaceDetailView> {
+  bool _chatDialogOpen = false;
 
-  bool _loadFailed = false;
-  String? _loadErrorMessage;
+  PlaceDetailState get _data => context.read<PlaceDetailBloc>().state;
+  BusinessPublicDetail? get _publicDetail => _data.detail;
+  bool get _loadingCapabilities => _data.isLoading;
+  bool get _loadFailed => _data.status == PlaceDetailStatus.failure;
+  String? get _loadErrorMessage => _data.errorMessage;
+  List<BusinessProduct> get _products => _publicDetail?.products ?? const [];
+  List<ReservableOption> get _reservableOptions =>
+      _publicDetail?.reservableOptions ?? const [];
+  AppLocation? get _location => _data.location;
+  String? get _userCiervoCode => _publicDetail?.userCiervoCode;
+  List<PlaceReview> get _reviews => _publicDetail?.reviews ?? const [];
+  double? get _ratingAverage => _publicDetail?.ratingAverage;
+  int? get _reviewsCount => _publicDetail?.reviewsCount;
+  bool get _hasReviewed => _publicDetail?.hasReviewed ?? false;
+  int? get _userReviewId => _publicDetail?.userReviewId;
+  List<ChildProfile> get _children => _data.children;
+  bool get _associatingKid => _data.associatingKid;
 
-  Future<void> _loadCapabilities() async {
-    final profileResult = await getIt<ProfileRepository>().getMe();
-    final profileCountry = profileResult.when(
-      success: (p) => (p.countryCode ?? '').trim().toUpperCase(),
-      failure: (_) => '',
-    );
-    final profileCity = profileResult.when(
-      success: (p) => (p.city ?? '').trim(),
-      failure: (_) => '',
-    );
-
-    final placeCountry = (widget.place.countryCode ?? '').trim().toUpperCase();
-    final placeCity = (widget.place.city ?? '').trim();
-    final countryCode = placeCountry.isNotEmpty
-        ? placeCountry
-        : (profileCountry.isNotEmpty ? profileCountry : '');
-    final city = placeCity.isNotEmpty
-        ? placeCity
-        : (profileCity.isNotEmpty
-              ? profileCity
-              : (countryCode.isNotEmpty
-                    ? CountryRegistration.contextForCode(countryCode).city
-                    : ''));
-
-    Result<AppLocation?> locationResult;
-    if (city.isNotEmpty && countryCode.isNotEmpty) {
-      locationResult = await getIt<ClientLocationRepository>()
-          .syncForRecommendations(city: city, countryCode: countryCode);
-    } else {
-      locationResult = const Success(null);
+  void _onEffect(BuildContext context, PlaceDetailState state) {
+    switch (state.effect) {
+      case PlaceDetailEffect.shareSuccess:
+      case PlaceDetailEffect.shareFailure:
+      case PlaceDetailEffect.associateSuccess:
+      case PlaceDetailEffect.associateFailure:
+        final notice = state.notice;
+        if (notice != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(notice)));
+        }
+      case PlaceDetailEffect.chatReady:
+        _closeChatDialog();
+        final conversation = state.conversation;
+        if (conversation == null) return;
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChatConversationPage(
+              conversationId: conversation.id,
+              title: conversation.title,
+            ),
+          ),
+        );
+      case PlaceDetailEffect.chatFailure:
+        _closeChatDialog();
+        final notice = state.notice;
+        if (notice != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(notice)));
+        }
+      case PlaceDetailEffect.reviewSuccess:
+      case PlaceDetailEffect.reviewFailure:
+      case PlaceDetailEffect.none:
+        break;
     }
-    final location = locationResult.when(
-      success: (value) => value,
-      failure: (_) => null,
-    );
-    final repository = getIt<BusinessDetailRepository>();
-    final detailResult = await repository.publicDetail(
-      widget.place.id,
-      location: location,
-    );
-    final availabilityResult = await repository.deliveryAvailability(
-      widget.place.id,
-      location: location,
-    );
-    if (!mounted) return;
-    setState(() {
-      _location = location;
-      detailResult.when(
-        success: (detail) {
-          _publicDetail = detail;
-          _loadFailed = false;
-          _products = detail.products;
-          _reservableOptions = detail.reservableOptions;
-          _userCiervoCode = detail.userCiervoCode;
-          _reviews = detail.reviews;
-          _ratingAverage = detail.ratingAverage;
-          _reviewsCount = detail.reviewsCount;
-          _hasReviewed = detail.hasReviewed;
-          _userReviewId = detail.userReviewId;
-        },
-        failure: (error) {
-          _loadFailed = true;
-          _loadErrorMessage = UserErrorMessage.from(error);
-        },
-      );
-      availabilityResult.when(
-        success: (availability) => _deliveryAvailability = availability,
-        failure: (_) => _deliveryAvailability = null,
-      );
-      _loadingCapabilities = false;
-    });
+  }
+
+  void _closeChatDialog() {
+    if (!_chatDialogOpen) return;
+    _chatDialogOpen = false;
+    Navigator.of(context, rootNavigator: true).pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    return BlocConsumer<PlaceDetailBloc, PlaceDetailState>(
+      listenWhen: (previous, current) => previous.signal != current.signal,
+      listener: _onEffect,
+      builder: (context, _) => _buildPage(context),
+    );
+  }
+
+  Widget _buildPage(BuildContext context) {
     final place = widget.place;
     if (_loadingCapabilities) {
       return const Scaffold(
@@ -219,13 +211,9 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
               description:
                   _loadErrorMessage ??
                   'Verifica tu conexion e intenta nuevamente.',
-              onRetry: () {
-                setState(() {
-                  _loadingCapabilities = true;
-                  _loadErrorMessage = null;
-                });
-                _loadCapabilities();
-              },
+              onRetry: () => context.read<PlaceDetailBloc>().add(
+                const PlaceDetailReload(),
+              ),
             ),
           ],
         ),
@@ -233,7 +221,7 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
     }
     final detail = _detailFromPublic()!;
     final isDay =
-        context.watch<ExperienceModeCubit>().state.mode == ExperienceMode.day;
+        context.watch<ExperienceModeBloc>().state.mode == ExperienceMode.day;
     final subtitle = isDay
         ? 'Ideal para una experiencia premium durante el dia.'
         : 'Perfecto para una noche social premium.';
@@ -256,6 +244,10 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
                     _TagsRow(tags: detail.tags),
                     const SizedBox(height: AppSpacing.md),
                     Text(detail.name, style: AppTextStyles.headline),
+                    if (int.tryParse(detail.id) != null) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      LoyaltyOffersPanel(businessId: int.parse(detail.id)),
+                    ],
                     const SizedBox(height: AppSpacing.xs),
                     _MetaRow(
                       detail: detail,
@@ -316,10 +308,10 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
                           child: _ProductTile(product: product),
                         ),
                       ),
-                    if (_products.isNotEmpty) ...[
+                    if (_products.any((item) => item.allowsPickup)) ...[
                       const SizedBox(height: AppSpacing.sm),
                       CiervoButton(
-                        label: 'Comprar',
+                        label: 'Comprar para recoger',
                         icon: Icons.shopping_bag_outlined,
                         onPressed: () => _openOrderCheckout(context),
                       ),
@@ -331,24 +323,11 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
                         text: 'Recoger en tienda disponible',
                       ),
                     ],
-                    if (_products.any((item) => item.allowsDelivery) &&
-                        (_deliveryAvailability?.deliveryAvailable ??
-                            false)) ...[
+                    if (_products.any((item) => item.allowsDelivery)) ...[
                       const SizedBox(height: AppSpacing.sm),
-                      CiervoButton(
-                        label: 'Pedir domicilio',
-                        icon: Icons.delivery_dining,
-                        onPressed: () => _showDeliverySheet(context),
-                      ),
-                    ] else if (_products.any(
-                      (item) => item.allowsDelivery,
-                    )) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      _CapabilityLine(
+                      const _CapabilityLine(
                         icon: Icons.delivery_dining_outlined,
-                        text:
-                            _deliveryAvailability?.message ??
-                            'Domicilio no disponible para tu ubicacion.',
+                        text: 'Los domicilios de este comercio se piden en Ubitt.',
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
@@ -401,17 +380,10 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
                   left: AppSpacing.sm,
                   top: AppSpacing.sm,
                 ),
-                child: Material(
-                  color: AppColors.glass,
-                  borderRadius: AppRadii.chip,
-                  child: IconButton(
-                    tooltip: 'Volver',
-                    icon: Icon(
-                      Icons.arrow_back,
-                      color: Theme.of(context).colorScheme.onSurface,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
+                child: IconButton(
+                  tooltip: 'Volver',
+                  icon: const Icon(Icons.arrow_back, color: AppColors.primary),
+                  onPressed: () => Navigator.of(context).pop(),
                 ),
               ),
             ),
@@ -536,7 +508,55 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
       if (description != null && description.isNotEmpty) description,
       link,
     ].join('\n');
-    await CiervoShare.shareText(body, subject: detail?.shareTitle ?? name);
+
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.person_search_outlined),
+              title: const Text('Enviar a un contacto Ciervo'),
+              onTap: () => Navigator.pop(context, 'ciervo'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.ios_share_outlined),
+              title: const Text('Otras apps'),
+              onTap: () => Navigator.pop(context, 'os'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'os') {
+      await CiervoShare.shareText(body, subject: detail?.shareTitle ?? name);
+      return;
+    }
+    final picked = await Navigator.of(context).push<UserSearchResult>(
+      MaterialPageRoute(
+        builder: (_) => const UserSearchPage(pickRecipient: true),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final targetUserId = int.tryParse(picked.userId);
+    if (targetUserId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No pudimos identificar ese contacto.')),
+      );
+      return;
+    }
+    final businessId = int.tryParse(widget.place.id) ?? 0;
+    context.read<PlaceDetailBloc>().add(
+      PlaceDetailShareCommerce(
+        targetUserId: targetUserId,
+        businessId: businessId,
+        message: body,
+        recipientName: picked.fullName,
+      ),
+    );
   }
 
   Future<void> _associateBusinessToKid() async {
@@ -580,48 +600,55 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
     );
     if (selected == null || !mounted) return;
 
-    final kidId = int.tryParse(selected.id);
-    if (kidId == null) {
+    if (selected.id.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Perfil del menor no válido.')),
       );
       return;
     }
 
-    setState(() => _associatingKid = true);
-    final result = await getIt<MasterKidsRepository>().addMerchant(
-      kidId,
-      KidRuleMerchantCommand(merchantId),
-    );
-    if (!mounted) return;
-    setState(() => _associatingKid = false);
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Comercio asociado a ${selected.firstName}.')),
-        );
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    context.read<PlaceDetailBloc>().add(
+      PlaceDetailAddAllowedBusiness(
+        childId: selected.id,
+        businessId: merchantId,
+        childFirstName: selected.firstName,
+      ),
     );
   }
 
   void _showReviewSheet(BuildContext context) {
+    final bloc = context.read<PlaceDetailBloc>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: _ReviewSheet(
-          businessId: widget.place.id,
-          reviewId: _userReviewId,
-          sourceType: _publicDetail?.reviewSourceType,
-          sourceId: _publicDetail?.reviewSourceId,
-          initialReview: _currentUserReview(),
-          onSaved: _loadCapabilities,
+      builder: (sheetContext) => BlocProvider.value(
+        value: bloc,
+        child: BlocListener<PlaceDetailBloc, PlaceDetailState>(
+          listenWhen: (previous, current) => previous.signal != current.signal,
+          listener: (context, state) {
+            if (state.effect != PlaceDetailEffect.reviewSuccess &&
+                state.effect != PlaceDetailEffect.reviewFailure) {
+              return;
+            }
+            final messenger = ScaffoldMessenger.of(context);
+            final notice = state.notice;
+            if (state.effect == PlaceDetailEffect.reviewSuccess) {
+              Navigator.of(context).pop();
+            }
+            if (notice != null) {
+              messenger.showSnackBar(SnackBar(content: Text(notice)));
+            }
+          },
+          child: SafeArea(
+            child: _ReviewSheet(
+              businessId: widget.place.id,
+              reviewId: _userReviewId,
+              sourceType: _publicDetail?.reviewSourceType,
+              sourceId: _publicDetail?.reviewSourceId,
+              initialReview: _currentUserReview(),
+            ),
+          ),
         ),
       ),
     );
@@ -645,24 +672,10 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
     );
   }
 
-  void _showDeliverySheet(BuildContext context) {
-    _openOrderCheckout(
-      context,
-      initialFulfillment: OrderFulfillmentType.delivery,
-      products: _products.where((item) => item.allowsDelivery).toList(),
-    );
-  }
-
-  void _openOrderCheckout(
-    BuildContext context, {
-    OrderFulfillmentType? initialFulfillment,
-    List<BusinessProduct>? products,
-  }) {
-    final checkoutProducts =
-        products ??
-        _products
-            .where((item) => item.allowsDelivery || item.allowsPickup)
-            .toList();
+  void _openOrderCheckout(BuildContext context) {
+    final checkoutProducts = _products
+        .where((item) => item.allowsPickup)
+        .toList();
     if (checkoutProducts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -684,14 +697,13 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
           businessName: widget.place.name,
           products: checkoutProducts,
           initialLocation: _location!,
-          initialFulfillment: initialFulfillment,
-          deliveryAvailability: _deliveryAvailability,
+          initialFulfillment: OrderFulfillmentType.pickup,
         ),
       ),
     );
   }
 
-  Future<void> _openBusinessChat(BuildContext context) async {
+  void _openBusinessChat(BuildContext context) {
     final businessId = int.tryParse(widget.place.id);
     if (businessId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -699,40 +711,13 @@ class _PlaceDetailPageState extends State<PlaceDetailPage> {
       );
       return;
     }
+    _chatDialogOpen = true;
     showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-    final repository = getIt<ChatRepository>();
-    final existingResult = await repository.conversations();
-    final existing = existingResult.when(
-      success: (items) => items
-          .where((conversation) => conversation.businessId == businessId)
-          .firstOrNull,
-      failure: (_) => null,
-    );
-    final result = existing == null
-        ? await repository.createBusinessConversation(
-            businessId: businessId,
-            title: widget.place.name,
-          )
-        : Success(existing);
-    if (!context.mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    result.when(
-      success: (conversation) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ChatConversationPage(
-            conversationId: conversation.id,
-            title: conversation.title,
-          ),
-        ),
-      ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
+    ).whenComplete(() => _chatDialogOpen = false);
+    context.read<PlaceDetailBloc>().add(const PlaceDetailOpenChat());
   }
 
   bool get _canCreateReview {
@@ -806,7 +791,6 @@ class _CapabilityLine extends StatelessWidget {
 class _ReviewSheet extends StatefulWidget {
   const _ReviewSheet({
     required this.businessId,
-    required this.onSaved,
     this.reviewId,
     this.sourceType,
     this.sourceId,
@@ -818,7 +802,6 @@ class _ReviewSheet extends StatefulWidget {
   final String? sourceType;
   final int? sourceId;
   final PlaceReview? initialReview;
-  final VoidCallback onSaved;
 
   @override
   State<_ReviewSheet> createState() => _ReviewSheetState();
@@ -827,7 +810,6 @@ class _ReviewSheet extends StatefulWidget {
 class _ReviewSheetState extends State<_ReviewSheet> {
   final _commentController = TextEditingController();
   int _rating = 5;
-  bool _submitting = false;
 
   @override
   void initState() {
@@ -880,57 +862,30 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           decoration: const InputDecoration(labelText: 'Comentario opcional'),
         ),
         const SizedBox(height: AppSpacing.md),
-        CiervoButton(
-          label: _submitting ? 'Guardando' : 'Guardar calificación',
-          icon: Icons.star_outline,
-          state: _submitting
-              ? CiervoButtonState.loading
-              : CiervoButtonState.normal,
-          onPressed: _submitting ? null : _submit,
+        BlocBuilder<PlaceDetailBloc, PlaceDetailState>(
+          builder: (context, state) => CiervoButton(
+            label: state.savingReview ? 'Guardando' : 'Guardar calificación',
+            icon: Icons.star_outline,
+            state: state.savingReview
+                ? CiervoButtonState.loading
+                : CiervoButtonState.normal,
+            onPressed: state.savingReview ? null : _submit,
+          ),
         ),
       ],
     ),
   );
 
-  Future<void> _submit() async {
-    setState(() => _submitting = true);
-    final repository = getIt<ReviewRepository>();
-    final result = widget.reviewId == null
-        ? await repository.create(
-            businessId: int.tryParse(widget.businessId) ?? 0,
-            sourceType: widget.sourceType,
-            sourceId: widget.sourceId,
-            rating: _rating,
-            comment: _commentController.text,
-          )
-        : await repository.update(
-            reviewId: widget.reviewId!,
-            businessId: int.tryParse(widget.businessId) ?? 0,
-            sourceType: widget.sourceType,
-            sourceId: widget.sourceId,
-            rating: _rating,
-            comment: _commentController.text,
-          );
-    if (!mounted) return;
-    setState(() => _submitting = false);
-    result.when(
-      success: (_) {
-        final messenger = ScaffoldMessenger.of(context);
-        Navigator.of(context).pop();
-        widget.onSaved();
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              widget.reviewId == null
-                  ? 'Reseña enviada. ¡Gracias por tu opinión!'
-                  : 'Reseña actualizada.',
-            ),
-          ),
-        );
-      },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
+  void _submit() {
+    context.read<PlaceDetailBloc>().add(
+      PlaceDetailSaveReview(
+        businessId: int.tryParse(widget.businessId) ?? 0,
+        reviewId: widget.reviewId,
+        sourceType: widget.sourceType,
+        sourceId: widget.sourceId,
+        rating: _rating,
+        comment: _commentController.text,
+      ),
     );
   }
 }
@@ -951,7 +906,6 @@ int? _businessCategoryIdFrom(String value) {
     'discotecas' || 'discoteca' => 104,
     'licorerias' || 'licoreria' => 105,
     'farmacias' || 'farmacia' => 106,
-    'turismo' => 107,
     'transporte' => 108,
     _ => null,
   };
@@ -1061,18 +1015,10 @@ class _HeroSection extends StatelessWidget {
             Positioned(
               top: MediaQuery.paddingOf(context).top + AppSpacing.sm,
               left: AppSpacing.sm,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: AppColors.glass,
-                  borderRadius: AppRadii.chip,
-                ),
-                child: IconButton(
-                  icon: Icon(
-                    Icons.arrow_back,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
+              child: IconButton(
+                tooltip: 'Volver',
+                icon: const Icon(Icons.arrow_back, color: AppColors.primary),
+                onPressed: () => Navigator.of(context).pop(),
               ),
             ),
         ],

@@ -21,9 +21,19 @@ class AppNotification {
     this.ticketId,
     this.qrId,
     this.deepLink,
+    this.resourceId,
+    this.resourceType,
     this.metadataJson,
     this.priority,
     this.icon,
+    this.inboxGroup,
+    this.actionLabel,
+    this.sound,
+    this.exclusiveSound = false,
+    this.androidChannelId,
+    this.module,
+    this.app,
+    this.readAt,
   });
 
   final String id;
@@ -47,7 +57,17 @@ class AppNotification {
   final int? ticketId;
   final int? qrId;
   final String? deepLink;
+  final String? resourceId;
+  final String? resourceType;
   final String? metadataJson;
   final String? priority;
   final String? icon;
+  final String? inboxGroup;
+  final String? actionLabel;
+  final String? sound;
+  final bool exclusiveSound;
+  final String? androidChannelId;
+  final String? module;
+  final String? app;
+  final DateTime? readAt;
 }

@@ -14,8 +14,8 @@ import '../../../receipts/domain/entities/action_confirmation.dart';
 import '../../domain/entities/receipt.dart';
 import '../../domain/repositories/receipts_repository.dart';
 import '../../../financial_history/presentation/utils/receipt_share_text.dart';
-import '../cubit/receipts_cubit.dart';
-import '../cubit/receipts_state.dart';
+import '../bloc/receipts_bloc.dart';
+import '../bloc/receipts_state.dart';
 
 class ReceiptsPage extends StatelessWidget {
   const ReceiptsPage({super.key});
@@ -23,7 +23,8 @@ class ReceiptsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => ReceiptsCubit(getIt<ReceiptsRepository>())..load(),
+      create: (_) =>
+          ReceiptsBloc(getIt<ReceiptsRepository>())..add(const ReceiptsLoad()),
       child: const _ReceiptsView(),
     );
   }
@@ -36,7 +37,7 @@ class _ReceiptsView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Recibos')),
-      body: BlocBuilder<ReceiptsCubit, ReceiptsState>(
+      body: BlocBuilder<ReceiptsBloc, ReceiptsState>(
         builder: (context, state) {
           return Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
@@ -51,7 +52,8 @@ class _ReceiptsView extends StatelessWidget {
               ReceiptsStatus.failure => CiervoErrorState(
                 title: 'No pudimos cargar recibos',
                 description: state.errorMessage ?? 'Intenta nuevamente.',
-                onRetry: context.read<ReceiptsCubit>().load,
+                onRetry: () =>
+                    context.read<ReceiptsBloc>().add(const ReceiptsLoad()),
               ),
               ReceiptsStatus.loaded => ListView.separated(
                 itemCount: state.receipts.length,
@@ -120,8 +122,10 @@ class ReceiptDetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => ReceiptsCubit(getIt<ReceiptsRepository>())..loadDetail(id),
-      child: BlocBuilder<ReceiptsCubit, ReceiptsState>(
+      create: (_) =>
+          ReceiptsBloc(getIt<ReceiptsRepository>())
+            ..add(ReceiptsLoadDetail(id)),
+      child: BlocBuilder<ReceiptsBloc, ReceiptsState>(
         builder: (context, state) {
           final receipt = state.selected;
           return Scaffold(

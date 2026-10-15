@@ -1,125 +1,105 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/di/service_locator.dart';
+import '../../../kids_v2/domain/models/kids_v2_models.dart';
 import '../../data/repositories/master_kids_repository.dart';
 import '../../domain/models/master_kids_models.dart';
+import '../bloc/master_kids_security_bloc.dart';
 
 typedef AuditExportHandler = Future<void> Function(AuditExport export);
 
-class MasterKidsSecurityPage extends StatefulWidget {
-  const MasterKidsSecurityPage({
-    required this.repository,
-    required this.kidId,
-    this.onExport,
-    super.key,
-  });
-  final MasterKidsRepository repository;
+class MasterKidsSecurityPage extends StatelessWidget {
+  const MasterKidsSecurityPage({required this.kidId, this.onExport, super.key});
+
   final int kidId;
   final AuditExportHandler? onExport;
 
   @override
-  State<MasterKidsSecurityPage> createState() => _MasterKidsSecurityPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          MasterKidsSecurityBloc(getIt<MasterKidsRepository>(), kidId)
+            ..add(const MasterKidsSecurityStarted()),
+      child: _MasterKidsSecurityView(onExport: onExport),
+    );
+  }
 }
 
-class _MasterKidsSecurityPageState extends State<MasterKidsSecurityPage> {
-  MasterDashboard? _dashboard;
-  List<SecurityAttempt>? _attempts;
-  KidAuditPage? _audit;
-  String? _error;
-  bool _busy = false;
-  int _auditPage = 1;
-  static const _pageSize = 25;
+class _MasterKidsSecurityView extends StatelessWidget {
+  const _MasterKidsSecurityView({this.onExport});
 
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
+  final AuditExportHandler? onExport;
+
+  Future<void> _securityAction(BuildContext context, bool block) async {
+    final reasonController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          block ? 'Bloquear operaciones' : 'Desbloquear (solo tutor principal)',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              block
+                  ? 'Se bloquearán todas las operaciones del menor.'
+                  : 'Solo el administrador principal puede desbloquear. Un secundario recibe 403.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              decoration: const InputDecoration(labelText: 'Motivo'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonController.text.trim().isEmpty
+        ? (block ? 'Bloqueo manual' : 'Desbloqueo tutor principal')
+        : reasonController.text.trim();
+    reasonController.dispose();
+    if (confirmed != true || !context.mounted) return;
+    context.read<MasterKidsSecurityBloc>().add(
+      MasterKidsSecurityActionRequested(
+        block
+            ? MasterKidsSecurityAction.block
+            : MasterKidsSecurityAction.unblock,
+        reason: reason,
+      ),
+    );
   }
 
-  Future<void> _refresh() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final dashboard = await widget.repository.dashboard();
-    final attempts = await widget.repository.attempts(widget.kidId);
-    final audit = await widget.repository.audit(
-      kidId: widget.kidId,
-      page: _auditPage,
-      pageSize: _pageSize,
-    );
-    if (!mounted) return;
-    dashboard.when(
-      success: (value) => _dashboard = value,
-      failure: (error) => _error = error.toString(),
-    );
-    attempts.when(
-      success: (value) => _attempts = value,
-      failure: (error) => _error ??= error.toString(),
-    );
-    audit.when(
-      success: (value) => _audit = value,
-      failure: (error) => _error ??= error.toString(),
-    );
-    setState(() => _busy = false);
-  }
-
-  Future<void> _securityAction(bool block) async {
+  Future<void> _resetAttempts(BuildContext context) async {
     if (!await _confirm(
-      block ? 'Bloquear operaciones' : 'Desbloquear operaciones',
-      block
-          ? 'Se bloquearán todas las operaciones del menor. ¿Continuar?'
-          : 'Se habilitarán nuevamente las operaciones. ¿Continuar?',
-    )) {
-      return;
-    }
-    setState(() => _busy = true);
-    final command = KidsSecurityActionCommand(kidId: widget.kidId);
-    final result = block
-        ? await widget.repository.blockAll(command)
-        : await widget.repository.unblockAll(command);
-    if (!mounted) return;
-    result.when(
-      success: (_) => _refresh(),
-      failure: (error) => setState(() {
-        _busy = false;
-        _error = error.toString();
-      }),
-    );
-  }
-
-  Future<void> _resetAttempts() async {
-    if (!await _confirm(
+      context,
       'Restablecer intentos',
       'El contador y registro operativo de intentos se restablecerá. ¿Continuar?',
     )) {
       return;
     }
-    setState(() => _busy = true);
-    final result = await widget.repository.resetAttempts(widget.kidId);
-    if (!mounted) return;
-    result.when(
-      success: (_) => _refresh(),
-      failure: (error) => setState(() {
-        _busy = false;
-        _error = error.toString();
-      }),
+    if (!context.mounted) return;
+    context.read<MasterKidsSecurityBloc>().add(
+      const MasterKidsSecurityActionRequested(MasterKidsSecurityAction.reset),
     );
   }
 
-  Future<void> _export() async {
-    final handler = widget.onExport;
-    if (handler == null) return;
-    setState(() => _busy = true);
-    final result = await widget.repository.exportAudit(kidId: widget.kidId);
-    if (!mounted) return;
-    await result.when(
-      success: handler,
-      failure: (error) async => setState(() => _error = error.toString()),
-    );
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<bool> _confirm(String title, String body) async =>
+  Future<bool> _confirm(
+    BuildContext context,
+    String title,
+    String body,
+  ) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -139,76 +119,117 @@ class _MasterKidsSecurityPageState extends State<MasterKidsSecurityPage> {
       ) ??
       false;
 
-  void _goToAuditPage(int page) {
-    if (page < 1 || page == _auditPage) return;
-    setState(() => _auditPage = page);
-    _refresh();
+  void _goToAuditPage(BuildContext context, int page) {
+    context.read<MasterKidsSecurityBloc>().add(
+      MasterKidsSecurityStarted(page: page),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Seguridad Kids'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Dashboard'),
-              Tab(text: 'Intentos'),
-              Tab(text: 'Auditoría'),
-            ],
-          ),
-          actions: [
-            IconButton(
-              onPressed: _busy ? null : _refresh,
-              icon: const Icon(Icons.refresh),
-            ),
-          ],
-        ),
-        body: Column(
-          children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_error != null)
-              MaterialBanner(
-                content: Text(_error!),
-                actions: [
-                  TextButton(
-                    onPressed: () => setState(() => _error = null),
-                    child: const Text('Cerrar'),
-                  ),
+      child: BlocConsumer<MasterKidsSecurityBloc, MasterKidsSecurityState>(
+        listenWhen: (previous, current) =>
+            previous.exportNonce != current.exportNonce,
+        listener: (context, state) async {
+          final export = state.export;
+          final handler = onExport;
+          try {
+            if (export != null && handler != null) await handler(export);
+          } finally {
+            if (context.mounted) {
+              context.read<MasterKidsSecurityBloc>().add(
+                const MasterKidsSecurityExportFinished(),
+              );
+            }
+          }
+        },
+        builder: (context, state) {
+          final busy = state.busy;
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Seguridad Kids'),
+              bottom: const TabBar(
+                tabs: [
+                  Tab(text: 'Dashboard'),
+                  Tab(text: 'Intentos'),
+                  Tab(text: 'Auditoría'),
                 ],
               ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  _DashboardTab(
-                    dashboard: _dashboard,
-                    onBlock: _busy ? null : () => _securityAction(true),
-                    onUnblock: _busy ? null : () => _securityAction(false),
-                  ),
-                  _AttemptsTab(
-                    attempts: _attempts,
-                    onReset: _busy ? null : _resetAttempts,
-                  ),
-                  _AuditTab(
-                    audit: _audit,
-                    onExport: _busy || widget.onExport == null ? null : _export,
-                    onPrevious: _busy || _auditPage <= 1
-                        ? null
-                        : () => _goToAuditPage(_auditPage - 1),
-                    onNext:
-                        _busy ||
-                            _audit == null ||
-                            _auditPage * _pageSize >= _audit!.total
-                        ? null
-                        : () => _goToAuditPage(_auditPage + 1),
-                  ),
-                ],
-              ),
+              actions: [
+                IconButton(
+                  onPressed: busy
+                      ? null
+                      : () => context.read<MasterKidsSecurityBloc>().add(
+                          const MasterKidsSecurityStarted(),
+                        ),
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
-          ],
-        ),
+            body: Column(
+              children: [
+                if (busy) const LinearProgressIndicator(),
+                if (state.error != null)
+                  MaterialBanner(
+                    content: Text(state.error!),
+                    actions: [
+                      TextButton(
+                        onPressed: () => context
+                            .read<MasterKidsSecurityBloc>()
+                            .add(const MasterKidsSecurityErrorDismissed()),
+                        child: const Text('Cerrar'),
+                      ),
+                    ],
+                  ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      _DashboardTab(
+                        dashboard: state.dashboard,
+                        status: state.status,
+                        onBlock: busy
+                            ? null
+                            : () => _securityAction(context, true),
+                        onUnblock: busy
+                            ? null
+                            : () => _securityAction(context, false),
+                      ),
+                      _AttemptsTab(
+                        attempts: state.attempts,
+                        onReset: busy ? null : () => _resetAttempts(context),
+                      ),
+                      _AuditTab(
+                        audit: state.audit,
+                        onExport: busy || onExport == null
+                            ? null
+                            : () => context.read<MasterKidsSecurityBloc>().add(
+                                const MasterKidsSecurityActionRequested(
+                                  MasterKidsSecurityAction.export,
+                                ),
+                              ),
+                        onPrevious: busy || state.auditPage <= 1
+                            ? null
+                            : () =>
+                                  _goToAuditPage(context, state.auditPage - 1),
+                        onNext:
+                            busy ||
+                                state.audit == null ||
+                                state.auditPage *
+                                        MasterKidsSecurityBloc.pageSize >=
+                                    state.audit!.total
+                            ? null
+                            : () =>
+                                  _goToAuditPage(context, state.auditPage + 1),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -217,10 +238,12 @@ class _MasterKidsSecurityPageState extends State<MasterKidsSecurityPage> {
 class _DashboardTab extends StatelessWidget {
   const _DashboardTab({
     required this.dashboard,
+    required this.status,
     required this.onBlock,
     required this.onUnblock,
   });
   final MasterDashboard? dashboard;
+  final KidsShieldSecurityStatus? status;
   final VoidCallback? onBlock;
   final VoidCallback? onUnblock;
 
@@ -235,6 +258,24 @@ class _DashboardTab extends StatelessWidget {
           '${value.availableBalance} ${value.currency}',
           style: Theme.of(context).textTheme.headlineMedium,
         ),
+        if (status != null)
+          Card(
+            color: status!.locked
+                ? Theme.of(context).colorScheme.errorContainer
+                : null,
+            child: ListTile(
+              title: Text(
+                status!.locked
+                    ? 'LOCK_SECURITY — cuenta bloqueada'
+                    : 'Shield ${status!.attempts}/${status!.maxAttempts}',
+              ),
+              subtitle: Text(
+                status!.reason?.trim().isNotEmpty == true
+                    ? status!.reason!
+                    : 'Desbloqueo solo con el tutor principal.',
+              ),
+            ),
+          ),
         ListTile(
           title: const Text('Solicitudes pendientes'),
           trailing: Text('${value.pendingRequests}'),

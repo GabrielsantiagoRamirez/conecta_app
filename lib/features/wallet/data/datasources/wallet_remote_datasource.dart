@@ -1,5 +1,7 @@
 // ignore_for_file: use_null_aware_elements
 
+import '../../../../core/country/country_registration.dart';
+import '../../../../core/errors/app_exception.dart';
 import '../../../../core/network/api_response_unwrapper.dart';
 import '../../../../core/network/network_client.dart';
 import '../dtos/nfc_dto.dart';
@@ -87,10 +89,20 @@ abstract interface class WalletRemoteDataSource {
     required String cardUid,
     required String label,
     String? countryCode,
+    String? purpose,
+    int? childProfileId,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   });
   Future<PhysicalNfcCardDto> updatePhysicalNfcCard({
     required int id,
     required String label,
+    String? purpose,
+    int? childProfileId,
   });
   Future<void> blockPhysicalNfcCard(int id);
   Future<void> unblockPhysicalNfcCard(int id);
@@ -174,7 +186,10 @@ class DioWalletRemoteDataSource implements WalletRemoteDataSource {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/api/wallet/cards/$cardId/recharge-intents',
       data: {
-        'amount': amount,
+        'amount': CountryRegistration.mercadoPagoCheckoutAmount(
+          amount,
+          currency,
+        ),
         'currency': currency.toUpperCase(),
         'idempotencyKey': idempotencyKey,
         'description': description,
@@ -203,6 +218,13 @@ class DioWalletRemoteDataSource implements WalletRemoteDataSource {
   @override
   Future<ResolvedWalletUserDto> resolveUser(String ciervoUserCode) async {
     final lookup = ciervoUserCode.trim();
+    if (lookup.isEmpty) {
+      throw const AppException(
+        message: 'Escribe el CIERVO ID o @usuario del destinatario.',
+        code: 'LOOKUP_REQUIRED',
+        statusCode: 400,
+      );
+    }
     final response = await _client.dio.get<Map<String, dynamic>>(
       '/api/wallet/resolve-user/${Uri.encodeComponent(lookup)}',
     );
@@ -462,14 +484,36 @@ class DioWalletRemoteDataSource implements WalletRemoteDataSource {
     required String cardUid,
     required String label,
     String? countryCode,
+    String? purpose,
+    int? childProfileId,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   }) async {
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/api/wallet/cards/$cardId/physical-nfc',
       data: {
+        'uid': cardUid,
         'cardUid': cardUid,
         'label': label,
         if (countryCode != null && countryCode.isNotEmpty)
           'countryCode': countryCode.toUpperCase(),
+        if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+        if (childProfileId != null) 'childProfileId': childProfileId,
+        if (holderFirstName != null && holderFirstName.isNotEmpty)
+          'holderFirstName': holderFirstName,
+        if (holderLastName != null && holderLastName.isNotEmpty)
+          'holderLastName': holderLastName,
+        if (holderDocumentType != null && holderDocumentType.isNotEmpty)
+          'holderDocumentType': holderDocumentType,
+        if (holderDocumentNumber != null && holderDocumentNumber.isNotEmpty)
+          'holderDocumentNumber': holderDocumentNumber,
+        if (holderAge != null) 'holderAge': holderAge,
+        if (holderGender != null && holderGender.isNotEmpty)
+          'holderGender': holderGender,
       },
     );
     return PhysicalNfcCardDto.fromJson(unwrapApiMap(response.data));
@@ -484,10 +528,16 @@ class DioWalletRemoteDataSource implements WalletRemoteDataSource {
   Future<PhysicalNfcCardDto> updatePhysicalNfcCard({
     required int id,
     required String label,
+    String? purpose,
+    int? childProfileId,
   }) async {
     final response = await _client.dio.put<Map<String, dynamic>>(
       '/api/wallet/physical-nfc/$id',
-      data: {'label': label},
+      data: {
+        'label': label,
+        if (purpose != null && purpose.isNotEmpty) 'purpose': purpose,
+        if (childProfileId != null) 'childProfileId': childProfileId,
+      },
     );
     return PhysicalNfcCardDto.fromJson(unwrapApiMap(response.data));
   }

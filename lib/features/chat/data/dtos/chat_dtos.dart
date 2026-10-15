@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../domain/entities/chat_conversation.dart';
 import '../../domain/entities/chat_message.dart';
 import '../../../../core/utils/display_formatters.dart';
@@ -79,6 +81,12 @@ ChatConversation conversationFromJson(Map<String, dynamic> json) {
     updatedAt: DateTime.tryParse(
       '${json['updatedAt'] ?? json['lastMessageAt'] ?? ''}',
     ),
+    folder: _optionalString(json, const ['folder']) ?? 'active',
+    readOnly: json['readOnly'] == true,
+    canSendOverride: json.containsKey('canSend') ? json['canSend'] == true : null,
+    canReport: json['canReport'] == true,
+    inAppChatOnly:
+        json['inAppChatOnly'] == true || json['allowExternalContact'] == false,
   );
 }
 
@@ -116,8 +124,11 @@ String? _withOwnPrefix(Map<dynamic, dynamic> last, String text) {
 String? _previewFromMessageType(Map<dynamic, dynamic> last) {
   final type = '${last['messageType'] ?? last['type'] ?? ''}'.toLowerCase();
   if (type.isEmpty) return null;
-  if (type.contains('image') || type.contains('photo')) {
+  if (type.contains('image') || type.contains('photo') || type.contains('sticker')) {
     return '📷 Imagen';
+  }
+  if (type.contains('video')) {
+    return '🎬 Video';
   }
   if (type.contains('location') || type.contains('ubicacion')) {
     final address = _nonEmptyString(last['address'] ?? last['Address']);
@@ -131,6 +142,13 @@ String? _previewFromMessageType(Map<dynamic, dynamic> last) {
   }
   if (type.contains('payment') || type.contains('pago')) {
     return '💳 Pago';
+  }
+  if (type.contains('share') ||
+      type.contains('gift') ||
+      type.contains('movie') ||
+      type.contains('commerce') ||
+      type.contains('qr')) {
+    return '🔗 Compartido';
   }
   return null;
 }
@@ -165,8 +183,58 @@ ChatMessage messageFromJson(Map<String, dynamic> json) {
     thumbnailUrl: _optionalString(json, const ['thumbnailUrl', 'ThumbnailUrl']),
     storagePath: _optionalString(json, const ['storagePath', 'StoragePath']),
     mediaUpdatedAt: DateTime.tryParse('$updatedRaw'),
-    metadataJson: json['metadataJson']?.toString(),
+    metadataJson: json['metadataJson'] is Map
+        ? jsonEncode(json['metadataJson'])
+        : json['metadataJson']?.toString(),
+    replyToMessageId: _optionalString(json, const [
+      'replyToMessageId',
+      'ReplyToMessageId',
+    ]),
+    durationSeconds: _nullableInt(
+      json['durationSeconds'] ?? json['DurationSeconds'],
+    ),
+    reactions: _reactionsFromJson(json['reactions'] ?? json['Reactions']),
+    safetyWarning: _safetyWarning(json),
   );
+}
+
+String? _safetyWarning(Map<String, dynamic> json) {
+  final direct = json['safetyWarning'] ?? json['SafetyWarning'];
+  if (direct != null && '$direct'.trim().isNotEmpty) {
+    return '$direct'.trim();
+  }
+  final raw = json['metadataJson'] ?? json['metadata'];
+  Map<String, dynamic>? meta;
+  if (raw is Map) {
+    meta = Map<String, dynamic>.from(raw);
+  } else if (raw is String && raw.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) meta = Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+  }
+  final nested = meta?['safetyWarning'] ?? meta?['SafetyWarning'];
+  if (nested == null || '$nested'.trim().isEmpty) return null;
+  return '$nested'.trim();
+}
+
+List<ChatReaction> _reactionsFromJson(Object? raw) {
+  if (raw is! List) return const [];
+  return raw
+      .whereType<Map>()
+      .map((item) {
+        final json = Map<String, dynamic>.from(item);
+        final emoji = '${json['emoji'] ?? ''}'.trim();
+        if (emoji.isEmpty) return null;
+        return ChatReaction(
+          emoji: emoji,
+          count: _int(json['count'] ?? json['Count']),
+          reactedByMe:
+              json['reactedByMe'] == true || json['ReactedByMe'] == true,
+        );
+      })
+      .whereType<ChatReaction>()
+      .toList(growable: false);
 }
 
 String? _optionalString(Map<String, dynamic> json, List<String> keys) {

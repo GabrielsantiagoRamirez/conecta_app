@@ -11,7 +11,8 @@ import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../widgets/payment_request_approve_sheet.dart';
 import '../../domain/entities/payment_request.dart';
 import '../../domain/repositories/wallet_repository.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
 
 class PaymentRequestsPage extends StatelessWidget {
@@ -20,12 +21,12 @@ class PaymentRequestsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>())
-        ..load()
-        ..loadPaymentRequests(),
+      create: (_) => WalletBloc(getIt<WalletRepository>())
+        ..add(const WalletLoad())
+        ..add(const WalletLoadPaymentRequests()),
       child: DefaultTabController(
         length: 2,
-        child: BlocConsumer<WalletCubit, WalletState>(
+        child: BlocConsumer<WalletBloc, WalletState>(
           listener: (context, state) {
             final message = state.errorMessage ?? state.successMessage;
             if (message != null) {
@@ -51,7 +52,9 @@ class PaymentRequestsPage extends StatelessWidget {
                     requests: state.inboxRequests,
                     isLoading: state.status == WalletStatus.loading,
                     emptyTitle: 'Sin solicitudes recibidas',
-                    onRetry: context.read<WalletCubit>().loadPaymentRequests,
+                    onRetry: () => context
+                    .read<WalletBloc>()
+                    .add(const WalletLoadPaymentRequests()),
                     errorMessage: state.errorMessage,
                     actions: _RequestActions.inbox,
                   ),
@@ -59,7 +62,9 @@ class PaymentRequestsPage extends StatelessWidget {
                     requests: state.sentRequests,
                     isLoading: state.status == WalletStatus.loading,
                     emptyTitle: 'Sin solicitudes enviadas',
-                    onRetry: context.read<WalletCubit>().loadPaymentRequests,
+                    onRetry: () => context
+                    .read<WalletBloc>()
+                    .add(const WalletLoadPaymentRequests()),
                     errorMessage: state.errorMessage,
                     actions: _RequestActions.sent,
                   ),
@@ -160,17 +165,19 @@ class _RequestTile extends StatelessWidget {
   );
 
   Future<void> _approve(BuildContext context) async {
-    final cubit = context.read<WalletCubit>();
+    final cubit = context.read<WalletBloc>();
     final options = await showPaymentRequestApproveSheet(
       context,
       request: request,
       walletCards: cubit.state.cards,
     );
     if (options == null || !context.mounted) return;
-    await cubit.approvePaymentRequest(
-      request.id,
-      useBackupCard: options.useBackupCard,
-      familyPaymentCardId: options.familyPaymentCardId,
+    cubit.add(
+      WalletApprovePaymentRequest(
+        request.id,
+        useBackupCard: options.useBackupCard,
+        familyPaymentCardId: options.familyPaymentCardId,
+      ),
     );
   }
 
@@ -252,7 +259,9 @@ class _RequestTile extends StatelessWidget {
           else if (actions == _RequestActions.sent && request.isPending)
             OutlinedButton(
               onPressed: () =>
-                  context.read<WalletCubit>().cancelPaymentRequest(request.id),
+                  context.read<WalletBloc>().add(
+                    WalletCancelPaymentRequest(request.id),
+                  ),
               child: const Text('Cancelar'),
             ),
         ],
@@ -286,7 +295,9 @@ class _RequestTile extends StatelessWidget {
       },
     );
     if (reason == null || reason.isEmpty || !context.mounted) return;
-    context.read<WalletCubit>().rejectPaymentRequest(request.id, reason);
+    context.read<WalletBloc>().add(
+      WalletRejectPaymentRequest(request.id, reason),
+    );
   }
 }
 

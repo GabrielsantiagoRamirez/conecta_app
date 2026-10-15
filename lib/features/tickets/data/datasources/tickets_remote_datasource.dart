@@ -43,6 +43,14 @@ abstract interface class TicketsRemoteDataSource {
   Future<List<WalletTicket>> walletTickets();
   Future<List<WalletTicket>> walletHistory();
   Future<WalletTicket> walletTicket(String ticketId);
+  Future<void> giftTicket({
+    required String ticketId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    String? message,
+  });
+  Future<void> acceptTicketGift(String giftId);
+  Future<void> rejectTicketGift(String giftId);
 }
 
 class DioTicketsRemoteDataSource implements TicketsRemoteDataSource {
@@ -246,6 +254,40 @@ class DioTicketsRemoteDataSource implements TicketsRemoteDataSource {
       '$_wallet/${Uri.encodeComponent(ticketId)}',
     );
     return WalletTicket.fromJson(_asMap(unwrapApiResponse(response.data)));
+  }
+
+  @override
+  Future<void> giftTicket({
+    required String ticketId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    String? message,
+  }) async {
+    await _client.dio.post<dynamic>(
+      '$_wallet/${Uri.encodeComponent(ticketId)}/gift',
+      data: {
+        if (recipientUserId != null) 'recipientUserId': recipientUserId,
+        if (recipientCiervoUserCode != null &&
+            recipientCiervoUserCode.trim().isNotEmpty)
+          'recipientCiervoUserCode': recipientCiervoUserCode.trim(),
+        if (message != null && message.trim().isNotEmpty)
+          'message': message.trim(),
+      },
+    );
+  }
+
+  @override
+  Future<void> acceptTicketGift(String giftId) async {
+    await _client.dio.post<dynamic>(
+      '$_wallet/gifts/${Uri.encodeComponent(giftId)}/accept',
+    );
+  }
+
+  @override
+  Future<void> rejectTicketGift(String giftId) async {
+    await _client.dio.post<dynamic>(
+      '$_wallet/gifts/${Uri.encodeComponent(giftId)}/reject',
+    );
   }
 
   List<TicketEventSummary> _eventList(Object? raw) {

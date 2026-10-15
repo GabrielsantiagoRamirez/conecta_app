@@ -4,7 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../app/app_router.dart';
 import '../../../../core/experience/experience_mode.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_radii.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -23,7 +23,7 @@ class _ExperienceModePageState extends State<ExperienceModePage> {
   @override
   void initState() {
     super.initState();
-    final state = context.read<ExperienceModeCubit>().state;
+    final state = context.read<ExperienceModeBloc>().state;
     // Cada sesión sugiere por hora local; el usuario puede override.
     // Si aún no confirmó, no usamos el modo guardado (evita badge/tema desfasados).
     _selectedMode = state.hasSelection
@@ -31,20 +31,27 @@ class _ExperienceModePageState extends State<ExperienceModePage> {
         : ExperienceModeX.fromLocalTime();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || state.hasSelection) return;
-      context.read<ExperienceModeCubit>().previewMode(_selectedMode);
+      context.read<ExperienceModeBloc>().add(
+        ExperienceModePreviewMode(_selectedMode),
+      );
     });
   }
 
   void _onModeChanged(ExperienceMode mode) {
     setState(() => _selectedMode = mode);
     // Preview en vivo: tema + badge siguen al selector (sin persistir).
-    context.read<ExperienceModeCubit>().previewMode(mode);
+    context.read<ExperienceModeBloc>().add(ExperienceModePreviewMode(mode));
   }
 
   Future<void> _continue() async {
     if (_saving) return;
     setState(() => _saving = true);
-    await context.read<ExperienceModeCubit>().setMode(_selectedMode);
+    final bloc = context.read<ExperienceModeBloc>();
+    final saved = bloc.stream.firstWhere(
+      (next) => next.hasSelection && next.mode == _selectedMode,
+    );
+    bloc.add(ExperienceModeSetMode(_selectedMode));
+    await saved;
     if (mounted) context.go(AppRoutePaths.root);
   }
 
@@ -220,7 +227,7 @@ class _ModeSelector extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: isDayPreview ? const Color(0xFFF0E8D4) : const Color(0xFF151516),
-        borderRadius: AppRadii.chip,
+        borderRadius: AppRadii.control,
         border: Border.all(color: AppColors.goldDark.withValues(alpha: 0.55)),
       ),
       child: Row(
@@ -273,7 +280,7 @@ class _ModeSegment extends StatelessWidget {
       label: 'Modo $label',
       child: InkWell(
         onTap: onTap,
-        borderRadius: AppRadii.chip,
+        borderRadius: AppRadii.control,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
@@ -283,7 +290,7 @@ class _ModeSegment extends StatelessWidget {
                     colors: [AppColors.primaryHigh, AppColors.goldDark],
                   )
                 : null,
-            borderRadius: AppRadii.chip,
+            borderRadius: AppRadii.control,
             boxShadow: selected
                 ? [
                     BoxShadow(
@@ -331,7 +338,7 @@ class _ContinueButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: AppRadii.chip,
+        borderRadius: AppRadii.control,
         boxShadow: [
           BoxShadow(
             color: AppColors.primary.withValues(alpha: 0.28),
@@ -347,7 +354,7 @@ class _ContinueButton extends StatelessWidget {
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.dayText,
           disabledBackgroundColor: AppColors.goldDark,
-          shape: const StadiumBorder(),
+          shape: AppRadii.controlShape,
           textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         child: saving

@@ -4,7 +4,7 @@ import '../../../../core/di/service_locator.dart';
 import '../../../../core/storage/secure_storage.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../domain/membership_state.dart';
-import '../cubit/membership_cubit.dart';
+import '../bloc/membership_bloc.dart';
 import '../pages/membership_page.dart';
 
 /// Recuerda renovar el plan a 7 / 5 / 3 días del vencimiento.
@@ -12,13 +12,13 @@ import '../pages/membership_page.dart';
 /// "no volver a mostrar" o termine la gracia. No se muestra en periodo vigente
 /// fuera de esos hitos.
 Future<void> showMembershipRenewalReminderIfNeeded(BuildContext context) async {
-  final cubit = getIt<MembershipCubit>();
-  if (!cubit.state.isLoaded) {
-    await cubit.load();
+  final bloc = getIt<MembershipBloc>();
+  if (!bloc.state.isLoaded) {
+    await bloc.run(MembershipLoad());
   }
   if (!context.mounted) return;
 
-  final me = cubit.state;
+  final me = bloc.state;
   if (!me.shouldPromptRenewalReminder) return;
 
   final storage = getIt<SecureStorage>();

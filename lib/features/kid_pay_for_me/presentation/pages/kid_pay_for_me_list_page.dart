@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
@@ -9,110 +9,110 @@ import '../../../../core/utils/pay_for_me_labels.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
+import 'kid_pay_for_me_request_page.dart';
+import 'kid_payment_request_waiting_page.dart';
 import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
-import '../../../kids_v2/domain/models/kids_v2_models.dart';
+import '../bloc/kid_pay_for_me_list_bloc.dart';
 
-class KidPayForMeListPage extends StatefulWidget {
+class KidPayForMeListPage extends StatelessWidget {
   const KidPayForMeListPage({super.key});
 
   @override
-  State<KidPayForMeListPage> createState() => _KidPayForMeListPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KidPayForMeListBloc(getIt<KidsRepository>())
+        ..add(const KidPayForMeListStarted()),
+      child: const _KidPayForMeListView(),
+    );
+  }
 }
 
-class _KidPayForMeListPageState extends State<KidPayForMeListPage> {
-  final _repository = getIt<KidsRepository>();
-  List<PaymentRequest> _items = const [];
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repository.sentPaymentRequests();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
-
-  Future<void> _cancel(PaymentRequest item) async {
-    final result = await _repository.cancelPaymentRequest(item.id);
-    if (!mounted) return;
-    result.when(
-      success: (_) => _load(),
-      failure: (error) => setState(() => _error = UserErrorMessage.from(error)),
-    );
-  }
+class _KidPayForMeListView extends StatelessWidget {
+  const _KidPayForMeListView();
 
   @override
   Widget build(BuildContext context) {
+    final state = context.watch<KidPayForMeListBloc>().state;
+    final loading =
+        state.status == KidPayForMeListStatus.initial ||
+        state.status == KidPayForMeListStatus.loading;
+    final error = state.errorMessage;
+    final items = state.items;
     return Scaffold(
-      appBar: AppBar(title: const Text('Mis solicitudes')),
+      appBar: AppBar(title: const Text('Historial')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () async {
           await Navigator.of(context).push<bool>(
             MaterialPageRoute(builder: (_) => const KidPayForMeRequestPage()),
           );
-          await _load();
+          if (context.mounted) {
+            context.read<KidPayForMeListBloc>().add(const KidPayForMeListStarted());
+          }
         },
         icon: const Icon(Icons.add),
         label: const Text('Nueva solicitud'),
       ),
       body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading
+        onRefresh: () async => context.read<KidPayForMeListBloc>().add(
+          const KidPayForMeListStarted(),
+        ),
+        child: loading
             ? ListView(
                 padding: pagePaddingOf(context),
                 children: const [CiervoLoadingState(itemCount: 4)],
               )
-            : _error != null
+            : error != null
             ? ListView(
                 padding: pagePaddingOf(context),
                 children: [
-                  Text(_error!, textAlign: TextAlign.center),
-                  TextButton(onPressed: _load, child: const Text('Reintentar')),
+                  Text(error, textAlign: TextAlign.center),
+                  TextButton(
+                    onPressed: () => context.read<KidPayForMeListBloc>().add(
+                      const KidPayForMeListStarted(),
+                    ),
+                    child: const Text('Reintentar'),
+                  ),
                 ],
               )
-            : _items.isEmpty
+            : items.isEmpty
             ? ListView(
                 padding: pagePaddingOf(context),
                 children: const [
                   CiervoEmptyState(
-                    title: 'Sin solicitudes',
+                    title: 'Sin historial',
                     description:
-                        'Cuando pidas dinero a tu familia, aparecerán aquí.',
+                        'Aquí verás fecha, comercio, monto y estado de cada solicitud.',
                     icon: Icons.receipt_long_outlined,
                   ),
                 ],
               )
             : ListView.separated(
                 padding: pagePaddingOf(context),
-                itemCount: _items.length,
+                itemCount: items.length,
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (context, index) {
-                  final item = _items[index];
+                  final item = items[index];
                   final status = item.statusLabel.isNotEmpty
                       ? item.statusLabel
                       : item.status?.name ?? '${item.statusCode}';
                   final color = PayForMeLabels.statusColor(context, status);
-                  return CiervoCard(
+                  return InkWell(
+                    onTap: () async {
+                      await Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => KidPaymentRequestWaitingPage(
+                            requestId: item.id,
+                          ),
+                        ),
+                      );
+                      if (context.mounted) {
+                        context.read<KidPayForMeListBloc>().add(
+                          const KidPayForMeListStarted(),
+                        );
+                      }
+                    },
+                    child: CiervoCard(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -120,7 +120,9 @@ class _KidPayForMeListPageState extends State<KidPayForMeListPage> {
                           children: [
                             Expanded(
                               child: Text(
-                                item.description ?? 'Solicitud Pinduck',
+                                item.merchantName?.trim().isNotEmpty == true
+                                    ? item.merchantName!
+                                    : (item.description ?? 'Solicitud'),
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                             ),
@@ -153,6 +155,11 @@ class _KidPayForMeListPageState extends State<KidPayForMeListPage> {
                           ),
                           style: Theme.of(context).textTheme.titleLarge,
                         ),
+                        if (item.approverName?.trim().isNotEmpty == true)
+                          Text(
+                            'Tutor: ${item.approverName}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         if (DisplayFormatters.formatBackendDate(
                           item.createdAt,
                         ).isNotEmpty)
@@ -160,16 +167,19 @@ class _KidPayForMeListPageState extends State<KidPayForMeListPage> {
                             DisplayFormatters.formatBackendDate(item.createdAt),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                        if (item.status == PaymentRequestStatus.pending)
+                        if (item.isPendingParent)
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton.icon(
-                              onPressed: () => _cancel(item),
+                              onPressed: () => context
+                                  .read<KidPayForMeListBloc>()
+                                  .add(KidPayForMeListCancel(item.id)),
                               icon: const Icon(Icons.cancel_outlined),
                               label: const Text('Cancelar'),
                             ),
                           ),
                       ],
+                    ),
                     ),
                   );
                 },

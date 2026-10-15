@@ -12,7 +12,10 @@ DateTime utcDate(Object? value) => DateTime.parse(value.toString()).toUtc();
 DateTime? utcDateOrNull(Object? value) =>
     value == null ? null : DateTime.tryParse(value.toString())?.toUtc();
 double number(Object? value) => (value as num?)?.toDouble() ?? 0;
-int integer(Object? value) => (value as num?)?.toInt() ?? 0;
+int integer(Object? value) {
+  if (value is num) return value.toInt();
+  return int.tryParse('$value') ?? 0;
+}
 
 class ApiEnvelope<T> {
   const ApiEnvelope({
@@ -248,21 +251,26 @@ class KidsCommerceItem {
     required this.requiresReservation,
     this.city,
     this.categoryId,
+    this.categoryName,
     this.address,
   });
   final int commerceId;
   final String name;
   final String? city;
   final int? categoryId;
+  final String? categoryName;
   final String? address;
   final bool acceptsCiervoPayments;
   final bool requiresReservation;
 
   factory KidsCommerceItem.fromJson(Json json) => KidsCommerceItem(
-    commerceId: integer(json['commerceId']),
-    name: json['name']?.toString() ?? '',
+    commerceId: integer(
+      json['commerceId'] ?? json['businessId'] ?? json['id'],
+    ),
+    name: json['name']?.toString() ?? json['displayName']?.toString() ?? '',
     city: json['city']?.toString(),
     categoryId: (json['categoryId'] as num?)?.toInt(),
+    categoryName: json['categoryName']?.toString(),
     address: json['address']?.toString(),
     acceptsCiervoPayments: json['acceptsCiervoPayments'] == true,
     requiresReservation: json['requiresReservation'] == true,
@@ -329,10 +337,40 @@ class KidsShieldPreviewRequest {
   };
 }
 
+class KidsShieldSecurityStatus {
+  const KidsShieldSecurityStatus({
+    required this.attempts,
+    required this.maxAttempts,
+    required this.locked,
+    this.status,
+    this.reason,
+  });
+
+  final int attempts;
+  final int maxAttempts;
+  final bool locked;
+  final String? status;
+  final String? reason;
+
+  factory KidsShieldSecurityStatus.fromJson(Json json) =>
+      KidsShieldSecurityStatus(
+        attempts: integer(json['attempts']),
+        maxAttempts: integer(json['maxAttempts']) == 0
+            ? 3
+            : integer(json['maxAttempts']),
+        locked:
+            json['locked'] == true ||
+            '${json['status'] ?? ''}'.toUpperCase().contains('LOCK'),
+        status: json['status']?.toString(),
+        reason: json['reason']?.toString() ?? json['uiMessage']?.toString(),
+      );
+}
+
 class ShieldDecision {
   const ShieldDecision({
     required this.allowed,
     required this.requiresApproval,
+    this.canRequestOverride,
     this.ruleMatched,
     this.reason,
     this.displayMessage,
@@ -348,9 +386,15 @@ class ShieldDecision {
     this.monthlyLimitAvailable = true,
     this.balanceAvailable = true,
     this.kidsAccountActive = true,
+    this.lockSecurity = false,
+    this.securityAttempts = 0,
+    this.securityMaxAttempts = 3,
+    this.merchantName,
+    this.merchantId,
   });
   final bool allowed;
   final bool requiresApproval;
+  final bool? canRequestOverride;
   final String? ruleMatched;
   final String? reason;
   final String? displayMessage;
@@ -366,16 +410,24 @@ class ShieldDecision {
   final bool monthlyLimitAvailable;
   final bool balanceAvailable;
   final bool kidsAccountActive;
+  final bool lockSecurity;
+  final int securityAttempts;
+  final int securityMaxAttempts;
+  final String? merchantName;
+  final int? merchantId;
 
   bool get authorized => allowed;
   bool get requiresParentApproval => requiresApproval;
-  bool get canRequest => allowed || requiresApproval;
+  bool get canRequest => canRequestOverride ?? (allowed && !lockSecurity);
   bool get rejected => !canRequest;
   bool get isCriticalRejection {
     final code = errorCode?.toUpperCase() ?? '';
-    return code == 'AGE_RESTRICTED' ||
+    return lockSecurity ||
+        code == 'AGE_RESTRICTED' ||
         code == 'LOCK_SECURITY' ||
-        code.contains('LOCK');
+        code.contains('LOCK') ||
+        code.contains('AGE') ||
+        code.contains('CATEGORY');
   }
 
   String? get uiMessage {
@@ -391,14 +443,19 @@ class ShieldDecision {
       return value == true;
     }
 
+    final authorized = json['authorized'] == true || json['allowed'] == true;
     return ShieldDecision(
-      allowed: json['authorized'] == true || json['allowed'] == true,
+      allowed: authorized,
       requiresApproval:
           json['requiresParentApproval'] == true ||
           json['requiresApproval'] == true,
+      canRequestOverride: json.containsKey('canRequest')
+          ? json['canRequest'] == true
+          : (authorized && json['lockSecurity'] != true),
       ruleMatched: json['ruleMatched']?.toString(),
-      reason: json['reason']?.toString() ?? json['displayMessage']?.toString(),
-      displayMessage: json['displayMessage']?.toString(),
+      reason: json['reason']?.toString() ?? json['uiMessage']?.toString(),
+      displayMessage:
+          json['uiMessage']?.toString() ?? json['displayMessage']?.toString(),
       errorCode: json['errorCode']?.toString(),
       admissionReservation: json['admissionReservation'] == true,
       merchantActive: flag('merchantActive'),
@@ -411,6 +468,15 @@ class ShieldDecision {
       monthlyLimitAvailable: flag('monthlyLimitAvailable'),
       balanceAvailable: flag('balanceAvailable'),
       kidsAccountActive: flag('kidsAccountActive'),
+      lockSecurity: json['lockSecurity'] == true,
+      securityAttempts: integer(json['securityAttempts']),
+      securityMaxAttempts: integer(json['securityMaxAttempts']) == 0
+          ? 3
+          : integer(json['securityMaxAttempts']),
+      merchantName: json['merchantName']?.toString(),
+      merchantId: json['merchantId'] == null
+          ? null
+          : integer(json['merchantId']),
     );
   }
 }
@@ -511,6 +577,33 @@ enum PaymentRequestStatus {
   }
 }
 
+class KidsPaymentAuthorization {
+  const KidsPaymentAuthorization({
+    this.authorizationId,
+    this.status,
+    this.expiresAt,
+    this.tokenMasked,
+    this.qrPayload,
+  });
+
+  final int? authorizationId;
+  final String? status;
+  final DateTime? expiresAt;
+  final String? tokenMasked;
+  final String? qrPayload;
+
+  factory KidsPaymentAuthorization.fromJson(Json json) =>
+      KidsPaymentAuthorization(
+        authorizationId: json['authorizationId'] == null
+            ? null
+            : integer(json['authorizationId']),
+        status: json['status']?.toString(),
+        expiresAt: utcDateOrNull(json['expiresAt']),
+        tokenMasked: json['tokenMasked']?.toString(),
+        qrPayload: json['qrPayload']?.toString(),
+      );
+}
+
 class PaymentRequest {
   const PaymentRequest({
     required this.id,
@@ -520,6 +613,7 @@ class PaymentRequest {
     required this.currency,
     required this.purpose,
     required this.statusCode,
+    required this.statusKey,
     required this.statusLabel,
     required this.idempotencyKey,
     required this.createdAt,
@@ -527,10 +621,13 @@ class PaymentRequest {
     this.businessId,
     this.description,
     this.requesterName,
+    this.merchantName,
+    this.approverName,
     this.expiresAt,
     this.receipt,
     this.checkoutUrl,
     this.shield,
+    this.authorization,
   });
   final int id;
   final int requesterUserId;
@@ -542,40 +639,91 @@ class PaymentRequest {
   final String? description;
   final String purpose;
   final int statusCode;
+  final String statusKey;
   final String statusLabel;
   final String? requesterName;
+  final String? merchantName;
+  final String? approverName;
   final String idempotencyKey;
   final DateTime createdAt;
   final DateTime? expiresAt;
   final Json? receipt;
   final String? checkoutUrl;
   final ShieldDecision? shield;
+  final KidsPaymentAuthorization? authorization;
   PaymentRequestStatus? get status => PaymentRequestStatus.parse(statusCode);
 
-  factory PaymentRequest.fromJson(Json json) => PaymentRequest(
-    id: integer(json['id']),
-    requesterUserId: integer(json['requesterUserId']),
-    payerUserId: integer(json['payerUserId']),
-    targetUserId: (json['targetUserId'] as num?)?.toInt(),
-    businessId: (json['businessId'] as num?)?.toInt(),
-    amount: number(json['amount']),
-    currency: json['currency']?.toString() ?? '',
-    description: json['description']?.toString(),
-    purpose: json['purpose']?.toString() ?? '',
-    statusCode: integer(json['status']),
-    statusLabel: json['statusLabel']?.toString() ?? '',
-    requesterName:
-        json['requesterName']?.toString() ??
-        json['requesterDisplayName']?.toString(),
-    idempotencyKey: json['idempotencyKey']?.toString() ?? '',
-    createdAt: utcDate(json['createdAt']),
-    expiresAt: utcDateOrNull(json['expiresAt']),
-    receipt: json['receipt'] == null ? null : jsonMap(json['receipt']),
-    checkoutUrl: json['checkoutUrl']?.toString(),
-    shield: json['shield'] == null
-        ? null
-        : ShieldDecision.fromJson(jsonMap(json['shield'])),
-  );
+  bool get isPendingParent =>
+      statusKey.contains('PENDING') || status == PaymentRequestStatus.pending;
+  bool get isApproved =>
+      statusKey.contains('APPROVED') || status == PaymentRequestStatus.approved;
+  bool get isRejected =>
+      statusKey.contains('REJECT') || status == PaymentRequestStatus.rejected;
+
+  factory PaymentRequest.fromJson(Json json) {
+    final merchant = json['merchant'] is Map
+        ? jsonMap(json['merchant'])
+        : const <String, dynamic>{};
+    return PaymentRequest(
+      id: integer(json['id'] ?? json['paymentRequestId']),
+      requesterUserId: integer(json['requesterUserId']),
+      payerUserId: integer(json['payerUserId']),
+      targetUserId: (json['targetUserId'] as num?)?.toInt(),
+      businessId: json['businessId'] == null &&
+              json['commerceId'] == null &&
+              merchant['id'] == null
+          ? null
+          : integer(
+              json['businessId'] ?? json['commerceId'] ?? merchant['id'],
+            ),
+      amount: number(json['amount']),
+      currency: json['currency']?.toString() ?? '',
+      description: json['description']?.toString(),
+      purpose: json['purpose']?.toString() ?? '',
+      statusCode: integer(json['status']),
+      statusKey: _paymentStatusKey(json),
+      statusLabel: json['statusLabel']?.toString() ?? '',
+      requesterName:
+          json['requesterName']?.toString() ??
+          json['requesterDisplayName']?.toString(),
+      merchantName:
+          json['merchantName']?.toString() ?? merchant['name']?.toString(),
+      approverName:
+          json['approverName']?.toString() ??
+          json['parentName']?.toString() ??
+          json['guardianName']?.toString(),
+      idempotencyKey: json['idempotencyKey']?.toString() ?? '',
+      createdAt:
+          utcDateOrNull(json['createdAt']) ?? DateTime.now().toUtc(),
+      expiresAt: utcDateOrNull(json['expiresAt']),
+      receipt: json['receipt'] == null ? null : jsonMap(json['receipt']),
+      checkoutUrl: json['checkoutUrl']?.toString(),
+      shield: json['shield'] == null
+          ? null
+          : ShieldDecision.fromJson(jsonMap(json['shield'])),
+      authorization: json['authorization'] is Map
+          ? KidsPaymentAuthorization.fromJson(jsonMap(json['authorization']))
+          : null,
+    );
+  }
+}
+
+String _paymentStatusKey(Json json) {
+  final raw = json['statusCode'] ?? json['statusLabel'] ?? json['status'];
+  final text = '$raw'.trim().toUpperCase();
+  if (text.isNotEmpty && !RegExp(r'^\d+$').hasMatch(text)) {
+    return text;
+  }
+  return switch (integer(json['status'])) {
+    1 => 'PENDING_PARENT',
+    2 => 'PARENT_APPROVED',
+    3 => 'PARENT_REJECTED',
+    4 => 'EXPIRED',
+    5 => 'CANCELLED',
+    6 => 'PAID',
+    7 => 'FAILED',
+    _ => text.isEmpty ? 'UNKNOWN' : text,
+  };
 }
 
 class KidsQrScanRequest {
@@ -661,17 +809,20 @@ class KidsQrConfirmResponse {
   const KidsQrConfirmResponse({
     required this.paymentSessionId,
     required this.status,
+    this.statusKey = '',
     this.childBusinessPaymentId,
     this.receipt,
   });
   final String paymentSessionId;
   final int status;
+  final String statusKey;
   final int? childBusinessPaymentId;
   final Json? receipt;
 
   factory KidsQrConfirmResponse.fromJson(Json json) => KidsQrConfirmResponse(
     paymentSessionId: json['paymentSessionId']?.toString() ?? '',
     status: integer(json['status']),
+    statusKey: json['status']?.toString() ?? '',
     childBusinessPaymentId: (json['childBusinessPaymentId'] as num?)?.toInt(),
     receipt: json['receipt'] == null ? null : jsonMap(json['receipt']),
   );

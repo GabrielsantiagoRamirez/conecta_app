@@ -3,25 +3,24 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
-import '../../../../shared/widgets/ciervo_id_qr_scanner_page.dart';
+import '../../../../shared/lookup/person_directory_lookup.dart';
 import '../../../../shared/widgets/currency_selector.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
-import '../../../users/domain/entities/user_search_result.dart';
-import '../../../users/presentation/pages/user_search_page.dart';
+import '../../../profile/presentation/bloc/profile_snapshot_bloc.dart';
 import '../../domain/entities/resolved_wallet_user.dart';
 import '../../domain/entities/wallet_card.dart';
 import '../../domain/repositories/wallet_repository.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/transfer_directory_bloc.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
 import '../widgets/ciervo_digital_card.dart';
 import '../widgets/transfer_directory_actions.dart';
-import '../widgets/transfer_directory_list_sheet.dart';
 
 class TransferPage extends StatefulWidget {
   const TransferPage({this.card, this.initialCiervoCode, super.key});
@@ -42,34 +41,19 @@ class _TransferPageState extends State<TransferPage> {
   );
   TransferDirectoryAction? _selectedAction = TransferDirectoryAction.ciervoId;
   String? _recipientLabel;
+  bool _useProfileCurrency = false;
 
   @override
   void initState() {
     super.initState();
+    _useProfileCurrency = widget.card?.currency.isNotEmpty != true;
     if (widget.initialCiervoCode != null) {
       _codeController.text = widget.initialCiervoCode!;
       _selectedAction = TransferDirectoryAction.ciervoId;
     }
     if (widget.card?.currency.isNotEmpty == true) {
       _currency = widget.card!.currency;
-    } else {
-      _resolveCurrencyFromProfile();
     }
-  }
-
-  Future<void> _resolveCurrencyFromProfile() async {
-    final result = await getIt<ProfileRepository>().getMe();
-    if (!mounted) return;
-    result.when(
-      success: (profile) {
-        final country = (profile.countryCode ?? '').trim();
-        if (country.isEmpty) return;
-        setState(() {
-          _currency = CountryRegistration.currencyForCountry(country);
-        });
-      },
-      failure: (_) {},
-    );
   }
 
   @override
@@ -98,92 +82,29 @@ class _TransferPageState extends State<TransferPage> {
     TransferDirectoryAction action,
   ) async {
     setState(() => _selectedAction = action);
-    final cubit = context.read<WalletCubit>();
-
-    switch (action) {
-      case TransferDirectoryAction.search:
-        final picked = await Navigator.of(context).push<UserSearchResult>(
-          MaterialPageRoute(
-            builder: (_) => const UserSearchPage(pickRecipient: true),
-          ),
-        );
-        if (!mounted || picked == null) return;
-        await _applyLookup(
-          cubit,
-          picked.ciervoUserCode?.trim().isNotEmpty == true
-              ? picked.ciervoUserCode!
-              : (picked.username?.trim().isNotEmpty == true
-                    ? (picked.username!.startsWith('@')
-                          ? picked.username!
-                          : '@${picked.username!}')
-                    : picked.fullName),
-          displayName: picked.fullName,
-        );
-      case TransferDirectoryAction.ciervoId:
-        _codeFocus.requestFocus();
-      case TransferDirectoryAction.username:
-        if (!_codeController.text.trim().startsWith('@') &&
-            _codeController.text.trim().isEmpty) {
-          _codeController.text = '@';
-          _codeController.selection = const TextSelection.collapsed(offset: 1);
-        }
-        _codeFocus.requestFocus();
-      case TransferDirectoryAction.contacts:
-        final entry = await showTransferDirectoryListSheet(
-          context,
-          title: 'Contactos CIERVO',
-          loader: () async {
-            final result = await getIt<WalletRepository>().transferContacts();
-            return result.when(
-              success: (items) => items,
-              failure: (error) => throw error,
-            );
-          },
-          showFavoriteToggle: true,
-        );
-        if (!mounted || entry == null) return;
-        await _applyLookup(cubit, entry.lookup, displayName: entry.displayName);
-      case TransferDirectoryAction.favorites:
-        final entry = await showTransferDirectoryListSheet(
-          context,
-          title: 'Favoritos',
-          loader: () async {
-            final result = await getIt<WalletRepository>().transferFavorites();
-            return result.when(
-              success: (items) => items,
-              failure: (error) => throw error,
-            );
-          },
-          showFavoriteToggle: true,
-        );
-        if (!mounted || entry == null) return;
-        await _applyLookup(cubit, entry.lookup, displayName: entry.displayName);
-      case TransferDirectoryAction.scanQr:
-        final code = await Navigator.of(context).push<String>(
-          MaterialPageRoute(builder: (_) => const CiervoIdQrScannerPage()),
-        );
-        if (!mounted || code == null || code.trim().isEmpty) return;
-        await _applyLookup(cubit, code.trim());
-      case TransferDirectoryAction.recent:
-        final entry = await showTransferDirectoryListSheet(
-          context,
-          title: 'Transferencias recientes',
-          loader: () async {
-            final result = await getIt<WalletRepository>().transferRecent();
-            return result.when(
-              success: (items) => items,
-              failure: (error) => throw error,
-            );
-          },
-          showFavoriteToggle: true,
-        );
-        if (!mounted || entry == null) return;
-        await _applyLookup(cubit, entry.lookup, displayName: entry.displayName);
+    final cubit = context.read<WalletBloc>();
+    final outcome = await PersonDirectoryLookup.handle(context, action);
+    if (!mounted || outcome == null) return;
+    if (outcome.focus == PersonDirectoryFocus.ciervoId) {
+      _codeFocus.requestFocus();
+      return;
     }
+    if (outcome.focus == PersonDirectoryFocus.username) {
+      if (!_codeController.text.trim().startsWith('@') &&
+          _codeController.text.trim().isEmpty) {
+        _codeController.text = '@';
+        _codeController.selection = const TextSelection.collapsed(offset: 1);
+      }
+      _codeFocus.requestFocus();
+      return;
+    }
+    final person = outcome.person;
+    if (person == null) return;
+    await _applyLookup(cubit, person.lookup, displayName: person.displayName);
   }
 
   Future<void> _applyLookup(
-    WalletCubit cubit,
+    WalletBloc cubit,
     String lookup, {
     String? displayName,
   }) async {
@@ -193,207 +114,267 @@ class _TransferPageState extends State<TransferPage> {
       _codeController.text = normalized;
       _recipientLabel = displayName;
     });
-    await cubit.resolveUser(normalized);
+    cubit.add(WalletResolveUser(normalized));
   }
 
-  Future<void> _toggleFavorite(ResolvedWalletUser user) async {
-    final repo = getIt<WalletRepository>();
-    final result = user.isFavorite
-        ? await repo.removeTransferFavorite(user.userId)
-        : await repo.addTransferFavorite(
-            targetUserId: user.userId,
-            targetCiervoUserCode: user.ciervoUserCode,
-            targetUsername: user.username,
-          );
-    if (!mounted) return;
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              user.isFavorite
-                  ? 'Quitado de favoritos.'
-                  : 'Agregado a favoritos.',
-            ),
-          ),
-        );
-        context.read<WalletCubit>().resolveUser(
-          user.ciervoUserCode.isNotEmpty ? user.ciervoUserCode : user.handle,
-        );
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+  void _toggleFavorite(BuildContext context, ResolvedWalletUser user) {
+    context.read<TransferDirectoryBloc>().add(
+      TransferDirectoryToggle(
+        isFavorite: user.isFavorite,
+        removeUserId: user.userId,
+        addUserId: user.userId,
+        ciervoUserCode: user.ciervoUserCode,
+        username: user.username,
+        announce: true,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>()),
-      child: BlocConsumer<WalletCubit, WalletState>(
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => WalletBloc(getIt<WalletRepository>())),
+        BlocProvider(
+          create: (_) {
+            final bloc = ProfileSnapshotBloc(getIt<ProfileRepository>());
+            if (_useProfileCurrency) bloc.add(const ProfileSnapshotLoad());
+            return bloc;
+          },
+        ),
+        BlocProvider(
+          create: (_) => TransferDirectoryBloc(getIt<WalletRepository>()),
+        ),
+      ],
+      child: BlocListener<ProfileSnapshotBloc, ProfileSnapshotState>(
+        listenWhen: (previous, current) =>
+            _useProfileCurrency && previous.loaded != current.loaded,
         listener: (context, state) {
-          final message = state.errorMessage ?? state.successMessage;
-          if (message != null) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(message)));
-          }
-          final user = state.resolvedUser;
-          if (user != null) {
-            setState(() {
-              _recipientLabel = user.displayName;
-              if (user.ciervoUserCode.isNotEmpty &&
-                  _codeController.text.trim().isEmpty) {
-                _codeController.text = user.ciervoUserCode;
-              }
-            });
-          }
+          final country = state.countryCode;
+          if (country == null) return;
+          setState(() {
+            _currency = CountryRegistration.currencyForCountry(country);
+          });
         },
-        builder: (context, state) {
-          return Scaffold(
-            appBar: AppBar(title: const Text('Transferir dinero')),
-            body: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: pagePaddingOf(context),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: maxContentWidthOf(context),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      CiervoCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Text(
-                              '¿A quién le envías?',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Busca por CIERVO ID, @usuario, contactos, favoritos o QR.',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
-                            TransferDirectoryActions(
-                              selected: _selectedAction,
-                              onSelected: (action) =>
-                                  _onDirectoryAction(context, action),
-                            ),
-                          ],
-                        ),
+        child: BlocListener<TransferDirectoryBloc, TransferDirectoryState>(
+          listenWhen: (previous, current) => previous.signal != current.signal,
+          listener: (context, state) {
+            final message = state.successMessage ?? state.errorMessage;
+            if (message != null) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(message)));
+            }
+            if (state.successMessage != null) {
+              final user = context.read<WalletBloc>().state.resolvedUser;
+              if (user == null) return;
+              context.read<WalletBloc>().add(
+                WalletResolveUser(
+                  user.ciervoUserCode.isNotEmpty
+                      ? user.ciervoUserCode
+                      : user.handle,
+                ),
+              );
+            }
+          },
+          child: BlocConsumer<WalletBloc, WalletState>(
+            listener: (context, state) {
+              final message = state.errorMessage ?? state.successMessage;
+              if (message != null) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text(message)));
+              }
+              final user = state.resolvedUser;
+              if (user != null) {
+                setState(() {
+                  _recipientLabel = user.displayName;
+                  if (user.ciervoUserCode.isNotEmpty &&
+                      _codeController.text.trim().isEmpty) {
+                    _codeController.text = user.ciervoUserCode;
+                  }
+                });
+              }
+            },
+            builder: (context, state) {
+              return Scaffold(
+                appBar: AppBar(title: const Text('Transferir dinero')),
+                body: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: pagePaddingOf(context),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: maxContentWidthOf(context),
                       ),
-                      const SizedBox(height: AppSpacing.md),
-                      CiervoCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            TextField(
-                              controller: _codeController,
-                              focusNode: _codeFocus,
-                              textInputAction: TextInputAction.search,
-                              onSubmitted: (value) => context
-                                  .read<WalletCubit>()
-                                  .resolveUser(value.trim()),
-                              decoration: InputDecoration(
-                                labelText: _lookupLabel,
-                                hintText: _lookupHint,
-                                prefixIcon: Icon(
-                                  _selectedAction ==
-                                          TransferDirectoryAction.username
-                                      ? Icons.alternate_email
-                                      : Icons.badge_outlined,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CiervoCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  '¿A quién le envías?',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.titleMedium,
                                 ),
-                              ),
+                                const SizedBox(height: AppSpacing.xs),
+                                Text(
+                                  'Busca por CIERVO ID, @usuario, contactos, favoritos o QR.',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                                const SizedBox(height: AppSpacing.lg),
+                                TransferDirectoryActions(
+                                  selected: _selectedAction,
+                                  onSelected: (action) =>
+                                      _onDirectoryAction(context, action),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: AppSpacing.sm),
-                            CiervoButton(
-                              label: state.isLoading
-                                  ? 'Buscando'
-                                  : 'Resolver destinatario',
-                              icon: Icons.person_search_outlined,
-                              variant: CiervoButtonVariant.secondary,
-                              state: state.isLoading
-                                  ? CiervoButtonState.loading
-                                  : CiervoButtonState.normal,
-                              onPressed: state.isLoading
-                                  ? null
-                                  : () =>
-                                        context.read<WalletCubit>().resolveUser(
-                                          _codeController.text.trim(),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          CiervoCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextField(
+                                  controller: _codeController,
+                                  focusNode: _codeFocus,
+                                  textInputAction: TextInputAction.search,
+                                  onSubmitted: (value) {
+                                    if (value.trim().isEmpty) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            'Escribe el CIERVO ID o @usuario del destinatario.',
+                                          ),
                                         ),
-                            ),
-                            if (state.resolvedUser != null) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              _RecipientPreview(
-                                user: state.resolvedUser!,
-                                fallbackLabel: _recipientLabel,
-                                onToggleFavorite: () =>
-                                    _toggleFavorite(state.resolvedUser!),
-                              ),
-                            ],
-                            const SizedBox(height: AppSpacing.lg),
-                            TextField(
-                              controller: _amountController,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
+                                      );
+                                      return;
+                                    }
+                                    context.read<WalletBloc>().add(
+                                      WalletResolveUser(value.trim()),
+                                    );
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: _lookupLabel,
+                                    hintText: _lookupHint,
+                                    prefixIcon: Icon(
+                                      _selectedAction ==
+                                              TransferDirectoryAction.username
+                                          ? Icons.alternate_email
+                                          : Icons.badge_outlined,
+                                    ),
                                   ),
-                              decoration: const InputDecoration(
-                                labelText: 'Monto',
-                                hintText: '0',
-                                prefixIcon: Icon(Icons.attach_money),
-                              ),
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                CiervoButton(
+                                  label: state.isLoading
+                                      ? 'Buscando'
+                                      : 'Resolver destinatario',
+                                  icon: Icons.person_search_outlined,
+                                  variant: CiervoButtonVariant.secondary,
+                                  state: state.isLoading
+                                      ? CiervoButtonState.loading
+                                      : CiervoButtonState.normal,
+                                  onPressed: state.isLoading
+                                      ? null
+                                      : () {
+                                          final value = _codeController.text
+                                              .trim();
+                                          if (value.isEmpty) {
+                                            ScaffoldMessenger.of(
+                                              context,
+                                            ).showSnackBar(
+                                              const SnackBar(
+                                                content: Text(
+                                                  'Escribe el CIERVO ID o @usuario del destinatario.',
+                                                ),
+                                              ),
+                                            );
+                                            _codeFocus.requestFocus();
+                                            return;
+                                          }
+                                          context.read<WalletBloc>().add(
+                                            WalletResolveUser(value),
+                                          );
+                                        },
+                                ),
+                                if (state.resolvedUser != null) ...[
+                                  const SizedBox(height: AppSpacing.md),
+                                  _RecipientPreview(
+                                    user: state.resolvedUser!,
+                                    fallbackLabel: _recipientLabel,
+                                    onToggleFavorite: () => _toggleFavorite(
+                                      context,
+                                      state.resolvedUser!,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: AppSpacing.lg),
+                                TextField(
+                                  controller: _amountController,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  decoration: const InputDecoration(
+                                    labelText: 'Monto',
+                                    hintText: '0',
+                                    prefixIcon: Icon(Icons.attach_money),
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                CurrencySelector(
+                                  value: _currency,
+                                  onChanged: (value) =>
+                                      setState(() => _currency = value),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                TextField(
+                                  controller: _descriptionController,
+                                  maxLines: 2,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Mensaje (opcional)',
+                                    hintText: 'Para el almuerzo',
+                                    prefixIcon: Icon(Icons.notes_outlined),
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.lg),
+                                CiervoButton(
+                                  label: state.isLoading
+                                      ? 'Procesando'
+                                      : 'Confirmar transferencia',
+                                  icon: Icons.send_outlined,
+                                  state: state.isLoading
+                                      ? CiervoButtonState.loading
+                                      : CiervoButtonState.normal,
+                                  onPressed: state.isLoading
+                                      ? null
+                                      : () => _confirmTransfer(context),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: AppSpacing.md),
-                            CurrencySelector(
-                              value: _currency,
-                              onChanged: (value) =>
-                                  setState(() => _currency = value),
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            TextField(
-                              controller: _descriptionController,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Mensaje (opcional)',
-                                hintText: 'Para el almuerzo',
-                                prefixIcon: Icon(Icons.notes_outlined),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
-                            CiervoButton(
-                              label: state.isLoading
-                                  ? 'Procesando'
-                                  : 'Confirmar transferencia',
-                              icon: Icons.send_outlined,
-                              state: state.isLoading
-                                  ? CiervoButtonState.loading
-                                  : CiervoButtonState.normal,
-                              onPressed: state.isLoading
-                                  ? null
-                                  : () => _confirmTransfer(context),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -421,7 +402,7 @@ class _TransferPageState extends State<TransferPage> {
       );
       return;
     }
-    final resolved = context.read<WalletCubit>().state.resolvedUser;
+    final resolved = context.read<WalletBloc>().state.resolvedUser;
     final destinationLabel = resolved?.displayName ?? _recipientLabel ?? target;
     final ok = await showDialog<bool>(
       context: context,
@@ -444,14 +425,16 @@ class _TransferPageState extends State<TransferPage> {
     );
     if (ok != true || !context.mounted) return;
     final resolvedCode = resolved?.ciervoUserCode.trim();
-    await context.read<WalletCubit>().transfer(
-      targetCiervoUserCode: (resolvedCode != null && resolvedCode.isNotEmpty)
-          ? resolvedCode
-          : target,
-      amount: amount,
-      description: _descriptionController.text.trim(),
-      walletCardId: widget.card?.id,
-      currency: _currency,
+    context.read<WalletBloc>().add(
+      WalletTransfer(
+        targetCiervoUserCode: (resolvedCode != null && resolvedCode.isNotEmpty)
+            ? resolvedCode
+            : target,
+        amount: amount,
+        description: _descriptionController.text.trim(),
+        walletCardId: widget.card?.id,
+        currency: _currency,
+      ),
     );
   }
 }

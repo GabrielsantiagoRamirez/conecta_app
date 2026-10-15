@@ -13,10 +13,12 @@ import '../../../../core/utils/card_brand_detector.dart';
 import '../../../../shared/widgets/card_number_field.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
+import '../../../payments/domain/entities/payment_config.dart';
 import '../../../payments/domain/repositories/payments_repository.dart';
 import '../../data/services/mercado_pago_card_tokenizer.dart';
 import '../../domain/repositories/family_payments_repository.dart';
-import '../cubit/family_payment_methods_cubit.dart';
+import '../bloc/add_family_card_bloc.dart';
+import '../bloc/family_payment_methods_bloc.dart';
 import 'mercado_pago_3ds_page.dart';
 
 enum _AddCardStep { form, validating, authenticating, success, error }
@@ -24,18 +26,28 @@ enum _AddCardStep { form, validating, authenticating, success, error }
 class AddFamilyCardPage extends StatelessWidget {
   const AddFamilyCardPage({this.cubit, super.key});
 
-  final FamilyPaymentMethodsCubit? cubit;
+  final FamilyPaymentMethodsBloc? cubit;
 
   @override
   Widget build(BuildContext context) {
-    final view = const _AddFamilyCardView();
-    if (cubit != null) {
-      return BlocProvider.value(value: cubit!, child: view);
+    return BlocProvider(
+      create: (_) => AddFamilyCardBloc(
+        getIt<PaymentsRepository>(),
+        getIt<MercadoPagoCardTokenizer>(),
+      )..add(const AddFamilyCardCountryRequested()),
+      child: _methodsScope(const _AddFamilyCardView()),
+    );
+  }
+
+  Widget _methodsScope(Widget child) {
+    final existing = cubit;
+    if (existing != null) {
+      return BlocProvider.value(value: existing, child: child);
     }
     return BlocProvider(
       create: (_) =>
-          FamilyPaymentMethodsCubit(getIt<FamilyPaymentsRepository>()),
-      child: view,
+          FamilyPaymentMethodsBloc(getIt<FamilyPaymentsRepository>()),
+      child: child,
     );
   }
 }
@@ -62,38 +74,26 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
   String? _error;
   bool _submitting = false;
   bool _obscureCvv = true;
-  String _countryCode = CountryRegistration.defaultCountryCode();
+  String _countryCode = '';
   late String _identificationType =
-      CountryRegistration.mercadoPagoIdentificationType(_countryCode);
+      CountryRegistration.mercadoPagoIdentificationType('CL');
   bool _resolvingCountry = true;
+  bool _assumedDefaultCountry = false;
+  int _seenCountry = 0;
 
-  @override
-  void initState() {
-    super.initState();
-    _resolvePaymentCountry();
-  }
-
-  Future<void> _resolvePaymentCountry() async {
-    try {
-      final configResult = await getIt<PaymentsRepository>().config();
-      final fromConfig = configResult.when(
-        success: (config) =>
-            CountryRegistration.countryCodeFromCurrency(config.currency),
-        failure: (_) => null,
-      );
-      if (!mounted) return;
-      final resolved = fromConfig ?? CountryRegistration.defaultCountryCode();
-      setState(() {
-        _countryCode = resolved;
+  void _applyCountry(AddFamilyCardState state) {
+    if (state.countryNonce == 0 || state.countryNonce == _seenCountry) return;
+    _seenCountry = state.countryNonce;
+    setState(() {
+      _resolvingCountry = false;
+      _assumedDefaultCountry = state.assumedDefaultCountry;
+      if (state.countryCode.isNotEmpty) {
+        _countryCode = state.countryCode;
         _identificationType = CountryRegistration.mercadoPagoIdentificationType(
-          resolved,
+          state.countryCode,
         );
-        _resolvingCountry = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _resolvingCountry = false);
-    }
+      }
+    });
   }
 
   void _onCountryChanged(String countryCode) {
@@ -174,39 +174,38 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
     });
 
     try {
-      final configResult = await getIt<PaymentsRepository>().config();
-      final publicKey = configResult.when(
-        success: (config) {
-          if (!config.enabled) {
-            throw MercadoPagoTokenizationException(
-              'Mercado Pago no está habilitado en este momento.',
-            );
-          }
-          return config.publicKey;
-        },
-        failure: (_) => throw MercadoPagoTokenizationException(
-          'No pudimos obtener la configuración de Mercado Pago.',
+      final tokenBloc = context.read<AddFamilyCardBloc>();
+      final generation = tokenBloc.state.tokenNonce;
+      final tokenized = tokenBloc.stream.firstWhere(
+        (state) => state.tokenNonce != generation,
+      );
+      tokenBloc.add(
+        AddFamilyCardTokenizeRequested(
+          cardNumber: _numberController.text,
+          securityCode: _cvvController.text,
+          expirationMonth: _monthController.text,
+          expirationYear: _yearController.text,
+          cardholderName: _nameController.text,
+          identificationType: _identificationType,
+          identificationNumber: _documentController.text.trim(),
         ),
       );
-
-      final expiration = MercadoPagoCardExpiration.parse(
-        _monthController.text,
-        _yearController.text,
-      );
-
-      final cardToken = await getIt<MercadoPagoCardTokenizer>().createCardToken(
-        publicKey: publicKey,
-        cardNumber: _numberController.text,
-        securityCode: _cvvController.text,
-        expirationMonth: expiration.month,
-        expirationYear: expiration.year,
-        cardholderName: _nameController.text,
-        identificationType: _identificationType,
-        identificationNumber: _documentController.text.trim(),
-      );
-
+      final tokenState = await tokenized;
       if (!mounted) return;
-      final cubit = context.read<FamilyPaymentMethodsCubit>();
+      final cardToken = tokenState.cardToken;
+      final expirationMonth = tokenState.expirationMonth;
+      final expirationYear = tokenState.expirationYear;
+      if (cardToken == null ||
+          cardToken.isEmpty ||
+          expirationMonth == null ||
+          expirationYear == null) {
+        throw MercadoPagoTokenizationException(
+          tokenState.tokenError ??
+              'No pudimos obtener la configuración de Mercado Pago.',
+        );
+      }
+
+      final cubit = context.read<FamilyPaymentMethodsBloc>();
       final digits = _numberController.text.replaceAll(RegExp(r'\D'), '');
       final brand = CardBrandDetector.apiBrandCode(
         CardBrandDetector.detect(digits),
@@ -215,16 +214,18 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
           ? digits.substring(digits.length - 4)
           : digits;
 
-      final flow = await cubit.addCard(
-        cardToken: cardToken,
-        brand: brand,
-        last4: last4,
-        expiryMonth: expiration.month,
-        expiryYear: expiration.year,
-        holderName: _nameController.text.trim(),
-        alias: _aliasController.text.trim().isEmpty
-            ? null
-            : _aliasController.text.trim(),
+      final flow = await cubit.runFor<AddCardFlowResult>(
+        FamilyPaymentMethodsAddCard(
+          cardToken: cardToken,
+          brand: brand,
+          last4: last4,
+          expiryMonth: expirationMonth,
+          expiryYear: expirationYear,
+          holderName: _nameController.text.trim(),
+          alias: _aliasController.text.trim().isEmpty
+              ? null
+              : _aliasController.text.trim(),
+        ),
       );
 
       if (flow.cardId.isEmpty) {
@@ -260,7 +261,9 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
       } else if (!flow.isAlreadyActive) {
         // Solo verificar si el alta quedó pendiente; si ya viene ACTIVE,
         // un verify sin body correcto devolvía "Solicitud inválida" falso.
-        final verified = await cubit.verifyCard(flow.cardId);
+        final verified = await cubit.runFor<bool>(
+          FamilyPaymentMethodsVerifyCard(flow.cardId),
+        );
         if (!verified) {
           setState(() {
             _step = _AddCardStep.error;
@@ -271,7 +274,7 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
           return;
         }
       } else {
-        await cubit.load();
+        await cubit.run(FamilyPaymentMethodsLoad());
       }
 
       if (!mounted) return;
@@ -296,28 +299,31 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Agregar tarjeta')),
-      body: switch (_step) {
-        _AddCardStep.validating => _statusView(
-          context,
-          title: 'Validando...',
-          subtitle: 'Estamos verificando tu tarjeta de forma segura.',
-        ),
-        _AddCardStep.authenticating => _statusView(
-          context,
-          title: 'Autenticando...',
-          subtitle: 'Completa la verificación de tu banco.',
-        ),
-        _AddCardStep.success => _statusView(
-          context,
-          title: 'Tarjeta agregada',
-          subtitle: 'Tu tarjeta quedó lista para pagos familiares.',
-          success: true,
-        ),
-        _AddCardStep.error => _errorView(context),
-        _ => _formView(context),
-      },
+    return BlocListener<AddFamilyCardBloc, AddFamilyCardState>(
+      listener: (context, state) => _applyCountry(state),
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Agregar tarjeta')),
+        body: switch (_step) {
+          _AddCardStep.validating => _statusView(
+            context,
+            title: 'Validando...',
+            subtitle: 'Estamos verificando tu tarjeta de forma segura.',
+          ),
+          _AddCardStep.authenticating => _statusView(
+            context,
+            title: 'Autenticando...',
+            subtitle: 'Completa la verificación de tu banco.',
+          ),
+          _AddCardStep.success => _statusView(
+            context,
+            title: 'Tarjeta agregada',
+            subtitle: 'Tu tarjeta quedó lista para pagos familiares.',
+            success: true,
+          ),
+          _AddCardStep.error => _errorView(context),
+          _ => _formView(context),
+        },
+      ),
     );
   }
 
@@ -337,10 +343,22 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
                   'CIERVO nunca recibe el número completo ni el CVV.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (_assumedDefaultCountry) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    PaymentConfig.assumedCountryUserMessage,
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.lg),
                 DropdownButtonFormField<String>(
                   key: ValueKey('country-$_countryCode'),
-                  initialValue: _countryCode,
+                  initialValue:
+                      CountryRegistration.paymentCountryCodes.contains(
+                        _countryCode,
+                      )
+                      ? _countryCode
+                      : null,
                   decoration: const InputDecoration(
                     labelText: 'País de la tarjeta / Mercado Pago',
                     prefixIcon: Icon(Icons.public),
@@ -497,7 +515,9 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
                   state: _submitting
                       ? CiervoButtonState.loading
                       : CiervoButtonState.normal,
-                  onPressed: _submitting ? null : _submit,
+                  onPressed: _submitting || _assumedDefaultCountry
+                      ? null
+                      : _submit,
                 ),
               ],
             ),

@@ -1,6 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -11,15 +12,19 @@ import '../../../../core/permissions/permission_kind.dart';
 import '../../../../core/permissions/permission_manager.dart';
 import '../../../../core/permissions/widgets/open_settings_button.dart';
 import '../../../../core/permissions/widgets/permission_denied_state.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_logo_mark.dart';
-import '../../../wallet/domain/entities/ciervo_wallet_identity.dart';
+import '../../../../core/location/location_service.dart';
+import '../../../marketplace/domain/repositories/marketplace_repository.dart';
+import '../../../payment_engine/data/payment_engine_repository.dart';
+import '../../../reservations/data/booking_repository.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
+import '../../data/qr_scan_repository.dart';
+import '../bloc/qr_hub_bloc.dart';
 import '../qr_scan_router.dart';
 import '../widgets/my_ciervo_identity_card.dart';
 
@@ -73,50 +78,42 @@ class QrHubPage extends StatelessWidget {
   }
 }
 
-class MyQrPage extends StatefulWidget {
+class MyQrPage extends StatelessWidget {
   const MyQrPage({super.key});
 
   @override
-  State<MyQrPage> createState() => _MyQrPageState();
-}
-
-class _MyQrPageState extends State<MyQrPage> {
-  late Future<CiervoWalletIdentity> _identity;
-
-  @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  void _reload() {
-    _identity = getIt<WalletRepository>().myCiervoId().then(
-      (result) => result.when(
-        success: (value) => value,
-        failure: (error) => throw error,
-      ),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => _qrHubBloc()..add(QrHubIdentityRequested()),
+      child: const _MyQrView(),
     );
   }
+}
+
+class _MyQrView extends StatelessWidget {
+  const _MyQrView();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Mi QR')),
-      body: FutureBuilder<CiervoWalletIdentity>(
-        future: _identity,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+      body: BlocBuilder<QrHubBloc, QrHubState>(
+        builder: (context, state) {
+          if (state.status == QrHubStatus.initial ||
+              state.status == QrHubStatus.loading) {
             return const CiervoBrandLoader(message: 'Cargando tu QR');
           }
-          if (snapshot.hasError) {
+          if (state.status == QrHubStatus.failure || state.identity == null) {
             return CiervoErrorState(
               title: 'No pudimos cargar tu QR',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(_reload),
+              description: state.errorMessage ?? 'Intenta de nuevo.',
+              onRetry: () => context.read<QrHubBloc>().add(
+                QrHubIdentityRequested(),
+              ),
             );
           }
 
-          final identity = snapshot.data!;
+          final identity = state.identity!;
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
@@ -151,16 +148,41 @@ class _MyQrPageState extends State<MyQrPage> {
   }
 }
 
-class ScanQrPage extends StatefulWidget {
+class ScanQrPage extends StatelessWidget {
   const ScanQrPage({this.chatConversationId, super.key});
 
   final String? chatConversationId;
 
   @override
-  State<ScanQrPage> createState() => _ScanQrPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => _qrHubBloc(),
+      child: _ScanQrView(chatConversationId: chatConversationId),
+    );
+  }
 }
 
-class _ScanQrPageState extends State<ScanQrPage> {
+QrHubBloc _qrHubBloc() {
+  return QrHubBloc(
+    scans: getIt<QrScanRepository>(),
+    wallet: getIt<WalletRepository>(),
+    bookings: getIt<BookingRepository>(),
+    marketplace: getIt<MarketplaceRepository>(),
+    payments: getIt<PaymentEngineRepository>(),
+    location: getIt<LocationService>(),
+  );
+}
+
+class _ScanQrView extends StatefulWidget {
+  const _ScanQrView({this.chatConversationId});
+
+  final String? chatConversationId;
+
+  @override
+  State<_ScanQrView> createState() => _ScanQrViewState();
+}
+
+class _ScanQrViewState extends State<_ScanQrView> {
   final _controller = MobileScannerController();
   final _picker = ImagePicker();
   _ScanSource _source = _ScanSource.choosing;

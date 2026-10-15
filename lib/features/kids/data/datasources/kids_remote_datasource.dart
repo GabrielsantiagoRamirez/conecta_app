@@ -19,6 +19,7 @@ abstract interface class KidsRemoteDataSource {
   Future<void> deleteChild(String childId);
   Future<List<dynamic>> allowedBusinesses(String childId);
   Future<void> saveAllowedBusinesses(String childId, List<String> businessIds);
+  Future<void> addAllowedBusiness(String childId, int businessId);
   Future<List<dynamic>> allowedCategories(String childId);
   Future<List<dynamic>> categoryCandidates(String childId);
   Future<List<dynamic>> businessCandidates(
@@ -88,6 +89,12 @@ abstract interface class KidsRemoteDataSource {
     required String childWalletCardId,
     required String cardUid,
     required String label,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   });
 
   Future<String> generateChildNfcPublicId({
@@ -243,6 +250,14 @@ class DioKidsRemoteDataSource implements KidsRemoteDataSource {
     await _client.dio.put<void>(
       '/api/kids/$childId/allowed-businesses',
       data: {'businessIds': businessIds.map(int.parse).toList()},
+    );
+  }
+
+  @override
+  Future<void> addAllowedBusiness(String childId, int businessId) async {
+    await _client.dio.post<void>(
+      '/api/kids/$childId/allowed-businesses',
+      data: {'businessId': businessId},
     );
   }
 
@@ -450,6 +465,12 @@ class DioKidsRemoteDataSource implements KidsRemoteDataSource {
     required String childWalletCardId,
     required String cardUid,
     required String label,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   }) async {
     await _client.dio.post<void>(
       '/api/guardians/children/$childId/nfc/associate',
@@ -458,6 +479,17 @@ class DioKidsRemoteDataSource implements KidsRemoteDataSource {
             int.tryParse(childWalletCardId) ?? childWalletCardId,
         'cardUid': cardUid.trim().toUpperCase(),
         'label': label.trim(),
+        if (holderFirstName != null && holderFirstName.isNotEmpty)
+          'holderFirstName': holderFirstName,
+        if (holderLastName != null && holderLastName.isNotEmpty)
+          'holderLastName': holderLastName,
+        if (holderDocumentType != null && holderDocumentType.isNotEmpty)
+          'holderDocumentType': holderDocumentType,
+        if (holderDocumentNumber != null && holderDocumentNumber.isNotEmpty)
+          'holderDocumentNumber': holderDocumentNumber,
+        if (holderAge != null) 'holderAge': holderAge,
+        if (holderGender != null && holderGender.isNotEmpty)
+          'holderGender': holderGender,
       },
     );
   }

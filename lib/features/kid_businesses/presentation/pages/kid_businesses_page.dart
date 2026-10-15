@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
@@ -10,29 +10,32 @@ import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
 import '../../../kids_v2/data/repositories/kids_v2_repositories.dart';
 import '../../../kids_v2/domain/models/kids_v2_models.dart';
+import '../bloc/kid_businesses_bloc.dart';
 
-class KidBusinessesPage extends StatefulWidget {
+class KidBusinessesPage extends StatelessWidget {
   const KidBusinessesPage({this.repository, super.key});
 
   final KidsRepository? repository;
 
   @override
-  State<KidBusinessesPage> createState() => _KidBusinessesPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => KidBusinessesBloc(repository ?? getIt<KidsRepository>())
+        ..add(const KidBusinessesStarted()),
+      child: const _KidBusinessesView(),
+    );
+  }
 }
 
-class _KidBusinessesPageState extends State<KidBusinessesPage> {
-  late final KidsRepository _repository;
-  final _search = TextEditingController();
-  List<KidsCommerceItem> _items = const [];
-  bool _loading = true;
-  String? _error;
+class _KidBusinessesView extends StatefulWidget {
+  const _KidBusinessesView();
 
   @override
-  void initState() {
-    super.initState();
-    _repository = widget.repository ?? getIt<KidsRepository>();
-    _load();
-  }
+  State<_KidBusinessesView> createState() => _KidBusinessesViewState();
+}
+
+class _KidBusinessesViewState extends State<_KidBusinessesView> {
+  final _search = TextEditingController();
 
   @override
   void dispose() {
@@ -41,46 +44,31 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repository.searchCommerce(name: _search.text.trim());
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
+    context.read<KidBusinessesBloc>().add(
+      KidBusinessesStarted(query: _search.text),
     );
   }
 
-  Future<void> _readQr() => _resolveCommerce(
+  Future<void> _readQr() => _ask(
     title: 'Leer QR de comercio',
     label: 'Contenido del QR',
-    action: (value) => _repository.readCommerceQr(CommerceQrReadRequest(value)),
+    onValue: (value) => context.read<KidBusinessesBloc>().add(
+      KidBusinessesReadQr(value),
+    ),
   );
 
-  Future<void> _validateId() => _resolveCommerce(
+  Future<void> _validateId() => _ask(
     title: 'Validar ID de comercio',
     label: 'ID numérico',
-    action: (value) {
-      final id = int.tryParse(value);
-      if (id == null || id <= 0) {
-        throw const FormatException('invalid-commerce-id');
-      }
-      return _repository.validateCommerceId(CommerceIdValidateRequest(id));
-    },
+    onValue: (value) => context.read<KidBusinessesBloc>().add(
+      KidBusinessesValidateId(value),
+    ),
   );
 
-  Future<void> _resolveCommerce({
+  Future<void> _ask({
     required String title,
     required String label,
-    required Future<dynamic> Function(String value) action,
+    required void Function(String value) onValue,
   }) async {
     final controller = TextEditingController();
     final value = await showDialog<String>(
@@ -107,31 +95,37 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
     );
     controller.dispose();
     if (value == null || value.isEmpty || !mounted) return;
-    try {
-      final dynamic result = await action(value);
-      if (!mounted) return;
-      result.when(
-        success: (KidsCommerceItem item) => _openBusinessActions(item),
-        failure: (Object error) =>
-            setState(() => _error = UserErrorMessage.from(error)),
-      );
-    } on FormatException catch (error) {
-      if (mounted) setState(() => _error = UserErrorMessage.from(error));
-    }
+    onValue(value);
   }
 
-  Future<void> _openDetail(KidsCommerceItem item) async {
-    final result = await _repository.commerce(item.commerceId);
-    if (!mounted) return;
-    result.when(
-      success: _openBusinessActions,
-      failure: (error) => setState(() => _error = UserErrorMessage.from(error)),
-    );
+  void _openDetail(KidsCommerceItem item) {
+    context.read<KidBusinessesBloc>().add(KidBusinessesOpen(item.commerceId));
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return BlocConsumer<KidBusinessesBloc, KidBusinessesState>(
+      listenWhen: (previous, current) =>
+          previous.resolveSeq != current.resolveSeq ||
+          (previous.errorMessage != current.errorMessage &&
+              current.errorMessage != null &&
+              current.resolved == null),
+      listener: (context, state) {
+        final item = state.resolved;
+        if (item != null) {
+          _openBusinessActions(item);
+          context.read<KidBusinessesBloc>().add(
+            const KidBusinessesClearResolved(),
+          );
+        }
+      },
+      builder: (context, state) {
+        final loading =
+            state.status == KidBusinessesStatus.loading ||
+            state.status == KidBusinessesStatus.initial;
+        final error = state.errorMessage;
+        final items = state.items;
+        return Scaffold(
       appBar: AppBar(title: const Text('Mis comercios')),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -171,11 +165,11 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
-            if (_loading)
+            if (loading)
               const CiervoLoadingState(itemCount: 4)
-            else if (_error != null)
-              Text(_error!, textAlign: TextAlign.center)
-            else if (_items.isEmpty)
+            else if (error != null)
+              Text(error, textAlign: TextAlign.center)
+            else if (items.isEmpty)
               const CiervoEmptyState(
                 title: 'Sin comercios',
                 description:
@@ -183,7 +177,7 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
                 icon: Icons.storefront_outlined,
               )
             else
-              ..._items.map(
+              ...items.map(
                 (item) => Padding(
                   padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                   child: CiervoCard(
@@ -206,6 +200,8 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
           ],
         ),
       ),
+    );
+      },
     );
   }
 
@@ -235,7 +231,7 @@ class _KidBusinessesPageState extends State<KidBusinessesPage> {
               const SizedBox(height: AppSpacing.md),
               ListTile(
                 leading: const Icon(Icons.family_restroom_outlined),
-                title: const Text('Solicitar con Pinduck'),
+                title: const Text('Solicitar con Pindunk'),
                 subtitle: const Text(
                   'El comercio y las reglas se validan antes de avisar a tu tutor',
                 ),

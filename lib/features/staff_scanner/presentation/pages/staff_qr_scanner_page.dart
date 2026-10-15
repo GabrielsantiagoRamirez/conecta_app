@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/permissions/app_permission_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
+import '../../../auth/domain/repositories/auth_repository.dart';
 import '../../data/staff_scanner_repository.dart';
 import '../../domain/entities/staff_scanner_models.dart';
+import '../bloc/staff_scanner_bloc.dart';
 
 class StaffQrScannerPage extends StatefulWidget {
   const StaffQrScannerPage({required this.permissions, super.key});
@@ -20,12 +22,8 @@ class StaffQrScannerPage extends StatefulWidget {
 
 class _StaffQrScannerPageState extends State<StaffQrScannerPage> {
   final _controller = MobileScannerController();
-  StaffQrValidation? _validation;
-  StaffQrRedeemResult? _redeemResult;
-  String? _payload;
-  String? _error;
-  bool _isBusy = false;
   bool _cameraReady = false;
+  String? _cameraError;
 
   @override
   void initState() {
@@ -39,7 +37,8 @@ class _StaffQrScannerPageState extends State<StaffQrScannerPage> {
     setState(() {
       _cameraReady = granted;
       if (!granted) {
-        _error = 'Necesitamos acceso a la cámara para escanear códigos QR.';
+        _cameraError =
+            'Necesitamos acceso a la cámara para escanear códigos QR.';
       }
     });
   }
@@ -51,67 +50,111 @@ class _StaffQrScannerPageState extends State<StaffQrScannerPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Escanear QR'),
-      actions: [
-        IconButton(
-          tooltip: 'Reiniciar lector',
-          onPressed: _reset,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Expanded(
-          flex: 3,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (_cameraReady)
-                MobileScanner(controller: _controller, onDetect: _onDetect)
-              else
-                Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Text(_error ?? 'Preparando cámara...'),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => StaffScannerBloc(
+        getIt<StaffScannerRepository>(),
+        getIt<AuthRepository>(),
+      ),
+      child: _StaffQrScannerView(
+        permissions: widget.permissions,
+        controller: _controller,
+        cameraReady: _cameraReady,
+        cameraError: _cameraError,
+      ),
+    );
+  }
+}
+
+class _StaffQrScannerView extends StatelessWidget {
+  const _StaffQrScannerView({
+    required this.permissions,
+    required this.controller,
+    required this.cameraReady,
+    required this.cameraError,
+  });
+
+  final StaffPermissions permissions;
+  final MobileScannerController controller;
+  final bool cameraReady;
+  final String? cameraError;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<StaffScannerBloc>().state;
+    final error = state.errorMessage ?? cameraError;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Escanear QR'),
+        actions: [
+          IconButton(
+            tooltip: 'Reiniciar lector',
+            onPressed: () => _reset(context),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (cameraReady)
+                  MobileScanner(
+                    controller: controller,
+                    onDetect: (capture) => _onDetect(context, capture),
+                  )
+                else
+                  Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      child: Text(cameraError ?? 'Preparando cámara...'),
+                    ),
+                  ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.white70, width: 2),
                   ),
                 ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.white70, width: 2),
-                ),
-              ),
-              if (_isBusy)
-                const ColoredBox(
-                  color: Color(0x66000000),
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          flex: 2,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: _ResultPanel(
-              validation: _validation,
-              redeemResult: _redeemResult,
-              error: _error,
-              isBusy: _isBusy,
-              canRedeem: widget.permissions.canRedeem,
-              onRedeem: _redeem,
-              onReset: _reset,
+                if (state.busy)
+                  const ColoredBox(
+                    color: Color(0x66000000),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+              ],
             ),
           ),
-        ),
-      ],
-    ),
-  );
+          Expanded(
+            flex: 2,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: _ResultPanel(
+                validation: state.validation,
+                redeemResult: state.redeemResult,
+                error: error,
+                isBusy: state.busy,
+                canRedeem: permissions.canRedeem,
+                onRedeem: () => context.read<StaffScannerBloc>().add(
+                  const StaffScannerRedeem(),
+                ),
+                onReset: () => _reset(context),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-  Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_isBusy || _validation != null || _error != null) return;
+  Future<void> _onDetect(BuildContext context, BarcodeCapture capture) async {
+    final bloc = context.read<StaffScannerBloc>();
+    final state = bloc.state;
+    if (state.busy || state.validation != null || state.errorMessage != null) {
+      return;
+    }
+    if (cameraError != null) return;
     String? payload;
     for (final barcode in capture.barcodes) {
       final value = barcode.rawValue;
@@ -121,61 +164,14 @@ class _StaffQrScannerPageState extends State<StaffQrScannerPage> {
       }
     }
     if (payload == null) return;
-
-    setState(() {
-      _isBusy = true;
-      _payload = payload;
-      _error = null;
-      _redeemResult = null;
-    });
-    await _controller.stop();
-    final result = await getIt<StaffScannerRepository>().validate(
-      payload: payload,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (value) => setState(() {
-        _validation = value;
-        _isBusy = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _isBusy = false;
-      }),
-    );
+    await controller.stop();
+    if (!context.mounted) return;
+    context.read<StaffScannerBloc>().add(StaffScannerValidate(payload));
   }
 
-  Future<void> _redeem() async {
-    final payload = _payload;
-    final validation = _validation;
-    if (payload == null || validation == null || _isBusy) return;
-    setState(() => _isBusy = true);
-    final result = await getIt<StaffScannerRepository>().redeem(
-      payload: payload,
-      qrId: validation.qrId,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (value) => setState(() {
-        _redeemResult = value;
-        _isBusy = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _isBusy = false;
-      }),
-    );
-  }
-
-  Future<void> _reset() async {
-    setState(() {
-      _validation = null;
-      _redeemResult = null;
-      _payload = null;
-      _error = null;
-      _isBusy = false;
-    });
-    await _controller.start();
+  Future<void> _reset(BuildContext context) async {
+    context.read<StaffScannerBloc>().add(const StaffScannerReset());
+    await controller.start();
   }
 }
 

@@ -1,51 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
-import '../../domain/entities/bonus.dart';
 import '../../domain/repositories/bonuses_repository.dart';
+import '../bloc/bonuses_bloc.dart';
 import '../pages/bonus_detail_page.dart';
 import '../widgets/bonus_card.dart';
 
 /// UI preparatoria para aplicar bonos disponibles en flujos de pago/wallet.
-class WalletAvailableBonusesSection extends StatefulWidget {
+class WalletAvailableBonusesSection extends StatelessWidget {
   const WalletAvailableBonusesSection({super.key});
 
   @override
-  State<WalletAvailableBonusesSection> createState() =>
-      _WalletAvailableBonusesSectionState();
-}
-
-class _WalletAvailableBonusesSectionState
-    extends State<WalletAvailableBonusesSection> {
-  List<Bonus> _items = const [];
-  var _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final result = await getIt<BonusesRepository>().myBonuses(pageSize: 5);
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _items = items
-            .where((bonus) => bonus.status.isUsable && bonus.redeemedAt == null)
-            .toList();
-        _loading = false;
-      }),
-      failure: (_) => setState(() => _loading = false),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => BonusesBloc(getIt<BonusesRepository>())
+        ..add(const BonusesMineStarted(pageSize: 5, usableOnly: true)),
+      child: const _WalletAvailableBonusesView(),
     );
   }
+}
+
+class _WalletAvailableBonusesView extends StatelessWidget {
+  const _WalletAvailableBonusesView();
 
   @override
   Widget build(BuildContext context) {
-    if (_loading || _items.isEmpty) return const SizedBox.shrink();
+    final state = context.watch<BonusesBloc>().state;
+    if (state.status != BonusesStatus.loaded || state.items.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -59,7 +46,7 @@ class _WalletAvailableBonusesSectionState
           style: AppTextStyles.bodyMuted.copyWith(fontSize: 12),
         ),
         const SizedBox(height: AppSpacing.sm),
-        ..._items.map(
+        ...state.items.map(
           (bonus) => Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
             child: BonusCard(

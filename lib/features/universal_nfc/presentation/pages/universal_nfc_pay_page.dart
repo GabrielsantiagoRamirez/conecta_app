@@ -1,70 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/layout/responsive_layout.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
+import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../payments/domain/repositories/payments_repository.dart';
-import '../../domain/entities/payment_quote.dart';
-import '../../domain/entities/universal_nfc_payment.dart';
 import '../../domain/repositories/universal_nfc_repository.dart';
-import '../utils/nfc_payment_ui.dart';
+import '../bloc/universal_nfc_bloc.dart';
 import '../widgets/payment_quote_summary_card.dart';
 import '../widgets/saved_payment_method_tile.dart';
+import 'add_payment_method_page.dart';
+import 'payment_methods_page.dart';
 import 'universal_nfc_session_page.dart';
 
-enum _UniversalNfcStep { amount, methods, summary }
-
-class UniversalNfcPayPage extends StatefulWidget {
+class UniversalNfcPayPage extends StatelessWidget {
   const UniversalNfcPayPage({super.key});
 
   @override
-  State<UniversalNfcPayPage> createState() => _UniversalNfcPayPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => UniversalNfcPayBloc(
+        getIt<UniversalNfcRepository>(),
+        payments: getIt<PaymentsRepository>(),
+      )..add(UniversalNfcPayStarted()),
+      child: const _UniversalNfcPayView(),
+    );
+  }
 }
 
-class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
-  final _repository = getIt<UniversalNfcRepository>();
-  final _amountController = TextEditingController();
-  final _merchantController = TextEditingController();
-
-  _UniversalNfcStep _step = _UniversalNfcStep.amount;
-  List<SavedPaymentMethod> _methods = const [];
-  SavedPaymentMethod? _selectedMethod;
-  PaymentQuote? _quote;
-  bool _loading = false;
-  String? _error;
-  String _currency = CountryRegistration.currencyForCountry(
-    CountryRegistration.defaultCountryCode(),
-  );
+class _UniversalNfcPayView extends StatefulWidget {
+  const _UniversalNfcPayView();
 
   @override
-  void initState() {
-    super.initState();
-    _resolveCurrency();
-  }
+  State<_UniversalNfcPayView> createState() => _UniversalNfcPayViewState();
+}
 
-  Future<void> _resolveCurrency() async {
-    try {
-      final config = await getIt<PaymentsRepository>().config();
-      if (!mounted) return;
-      config.when(
-        success: (value) {
-          final currency = value.currency.trim().toUpperCase();
-          if (currency.isNotEmpty) {
-            setState(() => _currency = currency);
-          }
-        },
-        failure: (_) {},
-      );
-    } catch (_) {}
-  }
+class _UniversalNfcPayViewState extends State<_UniversalNfcPayView> {
+  final _amountController = TextEditingController();
+  final _merchantController = TextEditingController();
 
   @override
   void dispose() {
@@ -73,45 +53,80 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
     super.dispose();
   }
 
-  double? get _amount =>
-      double.tryParse(_amountController.text.replaceAll(RegExp(r'[^\d.]'), ''));
+  double? get _amount => double.tryParse(
+    _amountController.text.replaceAll(RegExp(r'[^\d.]'), ''),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    return BlocConsumer<UniversalNfcPayBloc, UniversalNfcPayState>(
+      listenWhen: (previous, current) =>
+          previous.effectSerial != current.effectSerial,
+      listener: (context, state) {
+        final payment = state.payment;
+        if (state.effect != UniversalNfcPayEffect.sessionReady ||
+            payment == null) {
+          return;
+        }
+        final merchant = _merchantController.text.trim();
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => UniversalNfcSessionPage(
+              payment: payment,
+              merchantLabel: merchant.isEmpty ? 'Comercio' : merchant,
+            ),
+          ),
+        );
+      },
+      builder: (context, state) {
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+        final bloc = context.read<UniversalNfcPayBloc>();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Pagar con NFC'),
-        leading: _step == _UniversalNfcStep.amount
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _loading ? null : _goBack,
-              ),
-      ),
-      body: SafeArea(
-        child: _loading && _step != _UniversalNfcStep.summary
-            ? const CiervoLoadingState()
-            : RefreshIndicator(
-                onRefresh: _step == _UniversalNfcStep.methods
-                    ? _loadMethods
-                    : () async {},
-                child: ListView(
-                  padding: pagePaddingOf(context),
-                  children: [
-                    _heroHeader(context, isDark),
-                    const SizedBox(height: AppSpacing.lg),
-                    switch (_step) {
-                      _UniversalNfcStep.amount => _amountStep(context),
-                      _UniversalNfcStep.methods => _methodsStep(context),
-                      _UniversalNfcStep.summary => _summaryStep(context),
-                    },
-                  ],
-                ),
-              ),
-      ),
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Tap Pay'),
+            leading: state.step == UniversalNfcPayStep.amount
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: state.loading
+                        ? null
+                        : () => bloc.add(UniversalNfcPayBackRequested()),
+                  ),
+          ),
+          body: SafeArea(
+            child: state.loading && state.step != UniversalNfcPayStep.summary
+                ? const CiervoLoadingState()
+                : RefreshIndicator(
+                    onRefresh: state.step == UniversalNfcPayStep.methods
+                        ? () => bloc.run(UniversalNfcPayMethodsRequested())
+                        : () async {},
+                    child: ListView(
+                      padding: pagePaddingOf(context),
+                      children: [
+                        _heroHeader(context, isDark),
+                        const SizedBox(height: AppSpacing.lg),
+                        switch (state.step) {
+                          UniversalNfcPayStep.amount => _amountStep(
+                            context,
+                            state,
+                          ),
+                          UniversalNfcPayStep.methods => _methodsStep(
+                            context,
+                            state,
+                          ),
+                          UniversalNfcPayStep.summary => _summaryStep(
+                            context,
+                            state,
+                          ),
+                        },
+                      ],
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 
@@ -140,16 +155,16 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'NFC Universal',
+                      'Tap Pay',
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      'Ingresa el monto del datáfono y paga con tu medio Ciervo '
-                      '(wallet o tarjeta tokenizada, p. ej. Cuenta RUT Visa). '
-                      'Funciona aunque el comercio no esté en Ciervo.',
+                      'El NFC de Ciervo identifica tu cuenta (UID). '
+                      'El cobro usa saldo o Visa/Mastercard tokenizada en Mercado Pago. '
+                      'No acerques el plástico Ciervo al Point como si fuera tu Mastercard.',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],
@@ -162,7 +177,7 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
     );
   }
 
-  Widget _amountStep(BuildContext context) {
+  Widget _amountStep(BuildContext context, UniversalNfcPayState state) {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxContentWidthOf(context)),
@@ -177,7 +192,7 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
               decoration: InputDecoration(
                 labelText: 'Monto',
                 prefixText: '\$ ',
-                suffixText: _currency,
+                suffixText: state.currency,
                 prefixIcon: const Icon(Icons.payments_outlined),
               ),
             ),
@@ -191,10 +206,10 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
                 helperText: 'Referencia para tu historial.',
               ),
             ),
-            if (_error != null) ...[
+            if (state.errorMessage != null) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
-                _error!,
+                state.errorMessage!,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ],
@@ -202,7 +217,9 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
             CiervoButton(
               label: 'Continuar',
               icon: Icons.arrow_forward,
-              onPressed: _continueToMethods,
+              onPressed: () => context.read<UniversalNfcPayBloc>().add(
+                UniversalNfcPayContinueRequested(_amount),
+              ),
             ),
           ],
         ),
@@ -210,14 +227,15 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
     );
   }
 
-  Widget _methodsStep(BuildContext context) {
+  Widget _methodsStep(BuildContext context, UniversalNfcPayState state) {
     final theme = Theme.of(context);
+    final bloc = context.read<UniversalNfcPayBloc>();
 
-    if (_error != null) {
+    if (state.errorMessage != null) {
       return CiervoErrorState(
         title: 'No pudimos cargar métodos de pago',
-        description: _error!,
-        onRetry: _loadMethods,
+        description: state.errorMessage!,
+        onRetry: () => bloc.add(UniversalNfcPayMethodsRequested()),
       );
     }
 
@@ -229,35 +247,66 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
           children: [
             Text('Método de pago', style: theme.textTheme.titleLarge),
             const SizedBox(height: AppSpacing.sm),
-            if (_methods.isEmpty)
-              const CiervoCard(
-                child: Text(
-                  'No hay métodos disponibles. Recarga tu wallet o agrega una tarjeta.',
-                ),
+            if (state.methods.isEmpty)
+              CiervoEmptyState(
+                title: 'Sin medios de pago',
+                description:
+                    'Agrega Visa o Mastercard tokenizada, o recarga tu wallet.',
+                icon: Icons.credit_card_outlined,
+                actionLabel: 'Agregar tarjeta',
+                onAction: () async {
+                  final saved = await Navigator.of(context).push<bool>(
+                    MaterialPageRoute(
+                      builder: (_) => const AddPaymentMethodPage(),
+                    ),
+                  );
+                  if (saved == true && context.mounted) {
+                    bloc.add(UniversalNfcPayMethodsRequested());
+                  }
+                },
               )
             else
               CiervoCard(
                 padding: EdgeInsets.zero,
                 child: Column(
-                  children: _methods
+                  children: state.methods
                       .map(
                         (method) => SavedPaymentMethodTile(
                           method: method,
-                          selected: _selectedMethod?.id == method.id,
-                          onTap: () => setState(() => _selectedMethod = method),
+                          selected: state.selectedMethod?.id == method.id,
+                          onTap: () =>
+                              bloc.add(UniversalNfcPayMethodSelected(method)),
                         ),
                       )
                       .toList(),
                 ),
               ),
+            const SizedBox(height: AppSpacing.md),
+            CiervoButton(
+              label: 'Gestionar tarjetas',
+              icon: Icons.credit_card_outlined,
+              variant: CiervoButtonVariant.secondary,
+              onPressed: () async {
+                await Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => const PaymentMethodsPage(),
+                  ),
+                );
+                if (context.mounted) {
+                  bloc.add(UniversalNfcPayMethodsRequested());
+                }
+              },
+            ),
             const SizedBox(height: AppSpacing.xl),
             CiervoButton(
               label: 'Ver resumen',
               icon: Icons.receipt_long_outlined,
-              state: _loading
+              state: state.loading
                   ? CiervoButtonState.loading
                   : CiervoButtonState.normal,
-              onPressed: _methods.isEmpty || _loading ? null : _loadQuote,
+              onPressed: state.methods.isEmpty || state.loading
+                  ? null
+                  : () => bloc.add(UniversalNfcPayQuoteRequested(_amount)),
             ),
           ],
         ),
@@ -265,11 +314,12 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
     );
   }
 
-  Widget _summaryStep(BuildContext context) {
-    final quote = _quote;
+  Widget _summaryStep(BuildContext context, UniversalNfcPayState state) {
+    final quote = state.quote;
     if (quote == null) {
       return const CiervoLoadingState(itemCount: 2);
     }
+    final bloc = context.read<UniversalNfcPayBloc>();
 
     return Center(
       child: ConstrainedBox(
@@ -283,24 +333,29 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
                   ? null
                   : _merchantController.text.trim(),
             ),
-            if (_error != null) ...[
+            if (state.errorMessage != null) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
-                _error!,
+                state.errorMessage!,
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ],
             const SizedBox(height: AppSpacing.xl),
             CiervoButton(
-              label: _loading ? 'Preparando NFC...' : 'Confirmar y pagar',
+              label: state.loading ? 'Preparando NFC...' : 'Confirmar y pagar',
               icon: Icons.nfc,
-              state: _loading
+              state: state.loading
                   ? CiervoButtonState.loading
                   : CiervoButtonState.normal,
-              onPressed: !quote.sufficientFunds || _loading
+              onPressed: !quote.sufficientFunds || state.loading
                   ? null
-                  : _createIntent,
+                  : () => bloc.add(
+                      UniversalNfcPayCreateRequested(
+                        amount: _amount,
+                        merchantName: _merchantController.text,
+                      ),
+                    ),
             ),
             if (!quote.sufficientFunds) ...[
               const SizedBox(height: AppSpacing.sm),
@@ -314,132 +369,6 @@ class _UniversalNfcPayPageState extends State<UniversalNfcPayPage> {
           ],
         ),
       ),
-    );
-  }
-
-  void _goBack() {
-    setState(() {
-      _error = null;
-      _step = switch (_step) {
-        _UniversalNfcStep.summary => _UniversalNfcStep.methods,
-        _UniversalNfcStep.methods => _UniversalNfcStep.amount,
-        _ => _UniversalNfcStep.amount,
-      };
-    });
-  }
-
-  Future<void> _continueToMethods() async {
-    final amount = _amount;
-    if (amount == null || amount <= 0) {
-      setState(() => _error = 'Ingresa un monto válido.');
-      return;
-    }
-    setState(() {
-      _error = null;
-      _step = _UniversalNfcStep.methods;
-    });
-    await _loadMethods();
-  }
-
-  Future<void> _loadMethods() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await _repository.paymentMethods();
-    if (!mounted) return;
-    result.when(
-      success: (methods) {
-        final active = methods.where((m) => m.isActive).toList();
-        setState(() {
-          _methods = active;
-          _selectedMethod =
-              active.where((m) => m.isDefault).firstOrNull ??
-              active.firstOrNull;
-          _loading = false;
-        });
-      },
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
-
-  Future<void> _loadQuote() async {
-    final amount = _amount;
-    final method = _selectedMethod;
-    if (amount == null || amount <= 0 || method == null) return;
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    final result = await _repository.nfcQuote(
-      amount: amount,
-      currency: _currency,
-      paymentMethodId: method.id,
-    );
-
-    if (!mounted) return;
-    result.when(
-      success: (quote) => setState(() {
-        _quote = quote;
-        _currency = quote.currency;
-        _step = _UniversalNfcStep.summary;
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      }),
-    );
-  }
-
-  Future<void> _createIntent() async {
-    final amount = _amount;
-    final method = _selectedMethod;
-    if (amount == null || amount <= 0 || method == null) return;
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    final merchant = _merchantController.text.trim();
-    final result = await _repository.createIntent(
-      amount: amount,
-      currency: _currency,
-      paymentMethodId: method.id,
-      merchantName: merchant.isEmpty ? null : merchant,
-    );
-
-    if (!mounted) return;
-    setState(() => _loading = false);
-
-    await result.when(
-      success: (payment) async {
-        await Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
-            builder: (_) => UniversalNfcSessionPage(
-              payment: payment,
-              merchantLabel: merchant.isEmpty ? 'Comercio' : merchant,
-            ),
-          ),
-        );
-      },
-      failure: (error) {
-        final message = UserErrorMessage.from(error);
-        if (message.toLowerCase().contains('nfc') ||
-            message.toLowerCase().contains('plan')) {
-          setState(
-            () => _error = NfcPaymentUi.rejectReasonMessage('NfcNotAvailable'),
-          );
-        } else {
-          setState(() => _error = message);
-        }
-      },
     );
   }
 }

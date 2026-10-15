@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../delivery/presentation/pages/customer_orders_page.dart';
 import '../../../memberships/presentation/pages/membership_page.dart';
+import '../../../../shared/lookup/business_lookup_hit.dart';
+import '../../../../shared/lookup/business_lookup_page.dart';
+import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
+import '../../../kids/presentation/pages/guardian_pay_for_me_page.dart';
 import '../../../qr_hub/presentation/pages/qr_hub_page.dart';
 import '../../../transport/presentation/pages/transport_page.dart';
 import '../../../chat_payments/presentation/pages/chat_gift_page.dart';
@@ -41,7 +45,12 @@ IconData iconForChatButton(String code) {
 
 bool isKidAllowedFamilyChatAction(String code) {
   final normalized = code.replaceAll(RegExp(r'[\s_-]'), '').toLowerCase();
-  return normalized == 'payforme' || normalized == 'pagapormi';
+  return normalized == 'payforme' ||
+      normalized == 'pagapormi' ||
+      normalized == 'qr' ||
+      normalized == 'requestapproval' ||
+      normalized == 'solicitaraprobacion' ||
+      normalized == 'approval';
 }
 
 /// Acciones que ya están en Servicios CIERVO (Home) y no deben repetirse en chat.
@@ -90,6 +99,7 @@ Future<void> handleChatButtonTap(
   String? initialTargetCiervoCode,
   String? initialTargetUserId,
   bool familyKidMode = false,
+  bool familyThread = false,
 }) async {
   if (!button.visibility.isEnabled) {
     final message = button.message?.trim();
@@ -140,6 +150,17 @@ Future<void> handleChatButtonTap(
       return;
     case 'payforme':
     case 'pagapormi':
+      if (familyKidMode) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => KidPayForMeRequestPage(
+              businessId: businessId?.toString(),
+              businessName: businessName,
+            ),
+          ),
+        );
+        return;
+      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => RequestMoneyPage(
@@ -154,6 +175,22 @@ Future<void> handleChatButtonTap(
     case 'requestapproval':
     case 'solicitaraprobacion':
     case 'approval':
+      if (familyKidMode) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const KidPayForMeRequestPage(),
+          ),
+        );
+        return;
+      }
+      if (familyThread) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const GuardianPayForMePage(),
+          ),
+        );
+        return;
+      }
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => PaymentApprovalRequestPage(
@@ -162,6 +199,26 @@ Future<void> handleChatButtonTap(
           ),
         ),
       );
+      return;
+    case 'qr':
+      if (familyKidMode) {
+        final picked = await Navigator.of(context).push<BusinessLookupHit>(
+          MaterialPageRoute(builder: (_) => const BusinessLookupPage()),
+        );
+        if (!context.mounted || picked == null) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => KidPayForMeRequestPage(
+              businessId: picked.id,
+              businessName: picked.name,
+            ),
+          ),
+        );
+        return;
+      }
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const QrHubPage()));
       return;
     case 'rechargeaccount':
     case 'recargarcuenta':
@@ -190,11 +247,6 @@ Future<void> handleChatButtonTap(
         );
       }
       return;
-    case 'qr':
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const QrHubPage()));
-      return;
     case 'memberships':
     case 'membresias':
     case 'membership':
@@ -204,10 +256,6 @@ Future<void> handleChatButtonTap(
       return;
     case 'trips':
     case 'viajes':
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const TransportPage()));
-      return;
     case 'transport':
     case 'transporte':
       await Navigator.of(

@@ -122,6 +122,12 @@ class SessionManager {
   }
 
   void _emit(SessionState state) {
+    // Un refresh de JWT no debe notificar al router: reconstruye toda la
+    // navegación, el teclado parpadea y el usuario no puede terminar un formulario.
+    if (_state.status == state.status) {
+      _state = state;
+      return;
+    }
     _state = state;
     _controller.add(state);
   }

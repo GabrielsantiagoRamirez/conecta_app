@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/di/service_locator.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../family_payments/presentation/pages/family_payment_methods_page.dart';
 import '../../../wallet/domain/entities/wallet_card.dart';
-import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../../../wallet/presentation/pages/recharge_page.dart';
 import '../../../wallet/presentation/pages/wallet_page.dart';
 
@@ -194,12 +192,4 @@ Future<void> openVakuFundsAction(
     case VakuFundsAction.cancel:
       break;
   }
-}
-
-Future<List<WalletCard>> loadWalletCards() async {
-  final result = await getIt<WalletRepository>().cards();
-  return result.when(
-    success: (cards) => cards,
-    failure: (_) => const <WalletCard>[],
-  );
 }

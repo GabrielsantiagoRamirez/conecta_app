@@ -31,6 +31,22 @@ abstract interface class UniversalNfcRemoteDataSource {
 
   Future<List<SavedPaymentMethodDto>> paymentMethods();
 
+  Future<SavedPaymentMethodDto> registerPaymentMethod({
+    required String type,
+    String? cardToken,
+    String? brand,
+    String? last4,
+    int? expiryMonth,
+    int? expiryYear,
+    String? holderName,
+    bool setAsDefault = true,
+    String? idempotencyKey,
+  });
+
+  Future<void> setDefaultPaymentMethod(String methodId);
+
+  Future<void> deletePaymentMethod(String methodId);
+
   Future<UniversalNfcPaymentDto> createIntent({
     required double amount,
     required String currency,
@@ -128,6 +144,50 @@ class DioUniversalNfcRemoteDataSource implements UniversalNfcRemoteDataSource {
   Future<List<SavedPaymentMethodDto>> paymentMethods() async {
     final response = await _client.dio.get<dynamic>('/api/payment-methods');
     return SavedPaymentMethodDto.listFrom(unwrapApiResponse(response.data));
+  }
+
+  @override
+  Future<SavedPaymentMethodDto> registerPaymentMethod({
+    required String type,
+    String? cardToken,
+    String? brand,
+    String? last4,
+    int? expiryMonth,
+    int? expiryYear,
+    String? holderName,
+    bool setAsDefault = true,
+    String? idempotencyKey,
+  }) async {
+    final response = await _client.dio.post<Map<String, dynamic>>(
+      '/api/payment-methods',
+      data: {
+        'type': type,
+        if (cardToken != null && cardToken.isNotEmpty) 'cardToken': cardToken,
+        if (brand != null && brand.isNotEmpty) 'brand': brand,
+        if (last4 != null && last4.isNotEmpty) 'last4': last4,
+        if (expiryMonth != null) 'expiryMonth': expiryMonth,
+        if (expiryYear != null) 'expiryYear': expiryYear,
+        if (holderName != null && holderName.isNotEmpty)
+          'holderName': holderName,
+        'setAsDefault': setAsDefault,
+        'idempotencyKey':
+            idempotencyKey ?? IdempotencyKey.generate('card'),
+      },
+    );
+    return SavedPaymentMethodDto.fromJson(unwrapApiMap(response.data));
+  }
+
+  @override
+  Future<void> setDefaultPaymentMethod(String methodId) async {
+    await _client.dio.post<void>(
+      '/api/payment-methods/default',
+      data: {'methodId': methodId},
+    );
+  }
+
+  @override
+  Future<void> deletePaymentMethod(String methodId) async {
+    await _client.dio.delete<void>('/api/payment-methods/$methodId');
   }
 
   @override

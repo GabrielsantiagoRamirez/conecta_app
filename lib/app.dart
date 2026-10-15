@@ -8,7 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'app/app_router.dart';
 import 'core/di/service_locator.dart';
 import 'core/experience/experience_mode.dart';
-import 'core/experience/experience_mode_cubit.dart';
+import 'core/experience/experience_mode_bloc.dart';
 import 'core/notifications/ciervo_push_service.dart';
 import 'core/notifications/notifications_sync.dart';
 import 'core/notifications/notification_events_listener.dart';
@@ -17,8 +17,8 @@ import 'core/session/session_state.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/keyboard_utils.dart';
 import 'features/auth/presentation/pages/splash_page.dart';
-import 'features/memberships/presentation/cubit/membership_cubit.dart';
-import 'features/notifications/presentation/cubit/notification_badges_cubit.dart';
+import 'features/memberships/presentation/bloc/membership_bloc.dart';
+import 'features/notifications/presentation/bloc/notification_badges_bloc.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -33,31 +33,32 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
   late final GoRouter _router;
   late final SessionManager _sessionManager;
   late final StreamSubscription<SessionState> _sessionSubscription;
-  late final NotificationBadgesCubit _badgesCubit;
-  late final ExperienceModeCubit _experienceModeCubit;
+  late final NotificationBadgesBloc _badgesBloc;
+  late final ExperienceModeBloc _experienceModeBloc;
   StreamSubscription<void>? _notificationsSyncSubscription;
+  SessionStatus? _handledSessionStatus;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _sessionManager = getIt<SessionManager>();
-    _badgesCubit = getIt<NotificationBadgesCubit>();
+    _badgesBloc = getIt<NotificationBadgesBloc>();
     getIt<CiervoPushService>().bindNavigator(rootNavigatorKey);
-    _experienceModeCubit = context.read<ExperienceModeCubit>();
+    _experienceModeBloc = context.read<ExperienceModeBloc>();
     _router = createAppRouter(
       _sessionManager,
-      _experienceModeCubit,
+      _experienceModeBloc,
       navigatorKey: rootNavigatorKey,
     );
     _sessionSubscription = _sessionManager.stream.listen(_onSessionChanged);
     _notificationsSyncSubscription = getIt<NotificationsSync>().onRefresh
         .listen((_) {
-          _badgesCubit.refresh();
+          _badgesBloc.add(const NotificationBadgesRefresh());
         });
     _onSessionChanged(_sessionManager.state);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(getIt<CiervoPushService>().initialize());
+      unawaited(_initPushQuietly());
     });
   }
 
@@ -67,33 +68,48 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
     _sessionSubscription.cancel();
     _notificationsSyncSubscription?.cancel();
     stopNotificationEventsListener();
-    _badgesCubit.close();
     super.dispose();
   }
 
   void _onSessionChanged(SessionState state) {
+    if (_handledSessionStatus == state.status) return;
+    _handledSessionStatus = state.status;
     if (state.status == SessionStatus.authenticated) {
-      getIt<CiervoPushService>().syncTokenIfAuthenticated();
+      unawaited(_initPushQuietly());
       startNotificationEventsListener();
-      _badgesCubit.refresh();
-      getIt<MembershipCubit>().load();
+      _badgesBloc.add(const NotificationBadgesRefresh());
+      getIt<MembershipBloc>().add(MembershipLoad());
     } else {
       stopNotificationEventsListener(clearCursor: true);
-      getIt<MembershipCubit>().clear();
-      _badgesCubit.clear();
-      _experienceModeCubit.requireSelection();
+      getIt<MembershipBloc>().add(MembershipClear());
+      _badgesBloc.add(const NotificationBadgesClear());
+      if (state.status == SessionStatus.unauthenticated) {
+        _experienceModeBloc.add(const ExperienceModeRequireSelection());
+      }
+    }
+  }
+
+  /// FCM sin diálogos de GPS/notificaciones. Esos permisos se piden en Inicio,
+  /// no al abrir: en varios Android eso parpadea y mata el proceso.
+  Future<void> _initPushQuietly() async {
+    try {
+      await getIt<CiervoPushService>().initialize();
+      await getIt<CiervoPushService>().syncTokenIfAuthenticated();
+    } catch (error) {
+      debugPrint('[FCM] init diferido: $error');
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _sessionManager.state.status == SessionStatus.authenticated) {
-      unawaited(getIt<CiervoPushService>().syncTokenIfAuthenticated());
-      startNotificationEventsListener();
-      _badgesCubit.refresh();
+    // `inactive` ocurre al abrir el teclado o un diálogo. Cortar SSE / pedir
+    // permisos ahí reconstruye la app y parece que "parpadea" en cualquier vista.
+    if (state == AppLifecycleState.resumed) {
+      if (_sessionManager.state.status == SessionStatus.authenticated) {
+        startNotificationEventsListener();
+      }
     } else if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
       stopNotificationEventsListener();
     }
@@ -102,8 +118,8 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return BlocProvider.value(
-      value: _badgesCubit,
-      child: BlocBuilder<ExperienceModeCubit, ExperienceModeState>(
+      value: _badgesBloc,
+      child: BlocBuilder<ExperienceModeBloc, ExperienceModeState>(
         builder: (context, state) {
           return MaterialApp.router(
             title: 'CIERVO CLUB',

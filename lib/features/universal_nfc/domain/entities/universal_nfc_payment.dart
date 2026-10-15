@@ -25,6 +25,15 @@ class SavedPaymentMethod {
 
   bool get isActive => status.toLowerCase() == 'active';
 
+  bool get isBankCard {
+    final t = type.toLowerCase();
+    final b = brand.toLowerCase();
+    return t.contains('visa') ||
+        t.contains('master') ||
+        b.contains('visa') ||
+        b.contains('master');
+  }
+
   String get label {
     if (displayName != null && displayName!.trim().isNotEmpty) {
       return displayName!.trim();

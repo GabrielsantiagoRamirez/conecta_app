@@ -1,5 +1,6 @@
 import 'package:ciervo_clud/core/session/auth_tokens.dart';
 import 'package:ciervo_clud/core/session/session_manager.dart';
+import 'package:ciervo_clud/core/session/session_state.dart';
 import 'package:ciervo_clud/core/storage/secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,6 +46,23 @@ void main() {
       expect(nextLaunch.didInvalidateLegacySession, isFalse);
     },
   );
+
+  test('token refresh does not re-emit authenticated', () async {
+    final storage = _MemorySecureStorage();
+    final manager = SessionManager(storage);
+    final statuses = <SessionStatus>[];
+    manager.stream.listen((state) => statuses.add(state.status));
+
+    await manager.saveTokens(
+      const AuthTokens(accessToken: 'access', refreshToken: 'refresh'),
+    );
+    await manager.saveTokens(
+      const AuthTokens(accessToken: 'access-2', refreshToken: 'refresh-2'),
+    );
+
+    expect(statuses, [SessionStatus.authenticated]);
+    expect(await manager.accessToken(), 'access-2');
+  });
 }
 
 class _MemorySecureStorage implements SecureStorage {

@@ -13,9 +13,13 @@ import '../../domain/entities/notification_badges.dart';
 abstract interface class NotificationsRemoteDataSource {
   Future<List<AppNotificationDto>> notifications({
     String? category,
+    String? inboxGroup,
     String? type,
     bool? isRead,
+    int page = 1,
+    int pageSize = 50,
   });
+  Future<AppNotificationDto> notification(String id, {bool markRead = true});
   Future<NotificationBadges> badges();
   Future<void> markAsRead(String id);
   Future<void> markAllAsRead();
@@ -44,18 +48,37 @@ class DioNotificationsRemoteDataSource
   @override
   Future<List<AppNotificationDto>> notifications({
     String? category,
+    String? inboxGroup,
     String? type,
     bool? isRead,
+    int page = 1,
+    int pageSize = 50,
   }) async {
     final response = await _client.dio.get<dynamic>(
       _base,
       queryParameters: {
+        if (inboxGroup != null && inboxGroup.isNotEmpty)
+          'inboxGroup': inboxGroup,
         if (category != null && category.isNotEmpty) 'category': category,
         if (type != null && type.isNotEmpty) 'type': type,
         if (isRead != null) 'isRead': isRead,
+        'page': page,
+        'pageSize': pageSize,
       },
     );
     return AppNotificationDto.listFrom(unwrapApiResponse(response.data));
+  }
+
+  @override
+  Future<AppNotificationDto> notification(
+    String id, {
+    bool markRead = true,
+  }) async {
+    final response = await _client.dio.get<Map<String, dynamic>>(
+      '$_base/$id',
+      queryParameters: {'markRead': markRead},
+    );
+    return AppNotificationDto.fromJson(unwrapApiMap(response.data));
   }
 
   @override

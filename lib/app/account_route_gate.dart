@@ -4,10 +4,11 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/di/service_locator.dart';
-import '../core/experience/experience_mode_cubit.dart';
+import '../core/experience/experience_mode_bloc.dart';
 import '../core/session/auth_token_claims.dart';
 import '../core/session/session_manager.dart';
-import '../features/auth/domain/repositories/auth_repository.dart';
+import '../features/auth/presentation/bloc/auth_bloc.dart';
+import '../features/auth/presentation/pages/splash_page.dart';
 import '../features/experience/presentation/pages/experience_mode_page.dart';
 import '../features/kid_shell/presentation/pages/kid_shell_page.dart';
 import '../features/staff_scanner/presentation/pages/staff_mode_gate.dart';
@@ -40,10 +41,9 @@ class _AccountRouteGateState extends State<AccountRouteGate> {
     future: _claims,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        // Evita un segundo splash: el bootstrap ya mostró SplashPage.
-        return const Scaffold(
-          backgroundColor: Colors.black,
-          body: SizedBox.shrink(),
+        return const SplashPage(
+          message: 'Ciervo Club',
+          showRotatingPhrases: false,
         );
       }
 
@@ -70,7 +70,7 @@ class _ClientEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!context.watch<ExperienceModeCubit>().state.hasSelection) {
+    if (!context.watch<ExperienceModeBloc>().state.hasSelection) {
       return const ExperienceModePage();
     }
 
@@ -90,7 +90,7 @@ class _OperationsHome extends StatelessWidget {
       actions: [
         IconButton(
           tooltip: 'Cerrar sesion',
-          onPressed: () => getIt<AuthRepository>().logout(),
+          onPressed: signOutWithAuthBloc,
           icon: const Icon(Icons.logout),
         ),
       ],
@@ -119,6 +119,12 @@ class _OperationsHome extends StatelessWidget {
           onPressed: () => context.push('/business/nfc'),
           icon: const Icon(Icons.nfc),
           label: const Text('Validar y cobrar con NFC'),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: () => context.push('/business/point'),
+          icon: const Icon(Icons.point_of_sale),
+          label: const Text('Cobrar en datáfono Point'),
         ),
       ],
     ),

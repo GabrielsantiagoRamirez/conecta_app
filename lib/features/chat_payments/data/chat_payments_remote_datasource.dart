@@ -20,7 +20,7 @@ class ChatPaymentsRemoteDataSource {
       '/api/chat-payments/pay',
       data: {
         if (targetCiervoUserCode != null && targetCiervoUserCode.isNotEmpty)
-          'targetCiervoUserCode': targetCiervoUserCode,
+          'targetCiervoUserCode': _normalizeCiervoCode(targetCiervoUserCode),
         if (targetUserId != null && targetUserId.isNotEmpty)
           'targetUserId': int.tryParse(targetUserId) ?? targetUserId,
         if (businessId != null) 'businessId': businessId,
@@ -35,6 +35,14 @@ class ChatPaymentsRemoteDataSource {
       },
     );
     return unwrapApiMap(response.data);
+  }
+
+  String _normalizeCiervoCode(String raw) {
+    var value = raw.trim();
+    if (value.startsWith('@')) {
+      value = value.substring(1).trim();
+    }
+    return value.replaceAll(RegExp(r'\s+'), '').toUpperCase();
   }
 
   Future<Map<String, dynamic>> sendGift({

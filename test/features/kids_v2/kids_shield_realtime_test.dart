@@ -318,6 +318,14 @@ class _FakeKidsRepository implements KidsRepository {
   ) => throw UnimplementedError();
 
   @override
+  Future<Result<PaymentRequest>> paymentRequest(int id) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Result<KidsShieldSecurityStatus>> securityStatus({int? kidId}) =>
+      throw UnimplementedError();
+
+  @override
   Future<Result<KidNfcStatus>> nfcStatus() async =>
       const Success(KidNfcStatus(enabled: false, status: 'pending'));
 

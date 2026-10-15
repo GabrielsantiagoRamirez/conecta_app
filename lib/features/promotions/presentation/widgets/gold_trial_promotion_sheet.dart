@@ -1,37 +1,39 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/config/ciervo_legal_urls.dart';
-import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
-import '../../../memberships/presentation/cubit/membership_cubit.dart';
 import '../../data/promotions_repository.dart';
-import 'package:url_launcher/url_launcher.dart';
+import '../bloc/gold_trial_bloc.dart';
 
 /// Muestra la promoción Gold 60 días si el usuario es elegible y no la ha visto.
 Future<void> showGoldTrialPromotionIfEligible(BuildContext context) async {
-  final repo = getIt<PromotionsRepository>();
-  if (await repo.wasDismissed()) return;
-
-  final result = await repo.current();
-  if (!context.mounted) return;
-
-  final promotion = result.when(
-    success: (value) => value,
-    failure: (_) => null,
-  );
-  if (promotion == null || !promotion.eligible) return;
-  if (promotion.slotsRemaining == 0) return;
+  final bloc = GoldTrialBloc.create()..add(const GoldTrialCheck());
+  final ready = await bloc.stream.firstWhere((state) => state.checked);
+  if (!context.mounted) {
+    await bloc.close();
+    return;
+  }
+  final promotion = ready.promotion;
+  if (!ready.eligible || promotion == null) {
+    await bloc.close();
+    return;
+  }
 
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: AppColors.background,
-    builder: (ctx) => _GoldTrialPromotionSheet(promotion: promotion),
+    builder: (ctx) => BlocProvider.value(
+      value: bloc,
+      child: _GoldTrialPromotionSheet(promotion: promotion),
+    ),
   );
+  await bloc.close();
 }
 
 class _GoldTrialPromotionSheet extends StatefulWidget {
@@ -46,9 +48,8 @@ class _GoldTrialPromotionSheet extends StatefulWidget {
 
 class _GoldTrialPromotionSheetState extends State<_GoldTrialPromotionSheet> {
   bool _acceptedTerms = false;
-  bool _claiming = false;
 
-  Future<void> _claim() async {
+  void _claim() {
     if (!_acceptedTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -57,44 +58,42 @@ class _GoldTrialPromotionSheetState extends State<_GoldTrialPromotionSheet> {
       );
       return;
     }
-    setState(() => _claiming = true);
-    final result = await getIt<PromotionsRepository>().claimGoldTrial(
-      acceptedTerms: true,
-    );
-    if (!mounted) return;
-    setState(() => _claiming = false);
-    await result.when(
-      success: (claim) async {
-        await getIt<PromotionsRepository>().markDismissed();
-        await getIt<MembershipCubit>().loadFresh(force: true);
-        if (!mounted) return;
-        Navigator.pop(context);
-        final expires = claim.expiresAt;
-        final expiryLabel = expires == null
-            ? ''
-            : ' Válido hasta ${expires.toLocal().toString().substring(0, 10)}.';
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('${claim.message}$expiryLabel')));
-      },
-      failure: (error) async {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
+    context.read<GoldTrialBloc>().add(const GoldTrialClaim());
   }
 
-  Future<void> _dismiss() async {
-    await getIt<PromotionsRepository>().markDismissed();
-    if (mounted) Navigator.pop(context);
+  void _dismiss() {
+    context.read<GoldTrialBloc>().add(const GoldTrialDismiss());
   }
 
   @override
   Widget build(BuildContext context) {
     final promo = widget.promotion;
     final termsUrl = promo.termsUrl ?? CiervoLegalUrls.terms;
-    return SafeArea(
+    return BlocListener<GoldTrialBloc, GoldTrialState>(
+      listenWhen: (previous, next) => previous.noticeSeq != next.noticeSeq,
+      listener: (context, state) {
+        if (state.claimedMessage != null) {
+          Navigator.pop(context);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(state.claimedMessage!)),
+          );
+          return;
+        }
+        if (state.dismissed) {
+          Navigator.pop(context);
+          return;
+        }
+        final notice = state.notice;
+        if (notice != null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(notice)));
+        }
+      },
+      child: Builder(
+        builder: (context) {
+          final claiming = context.watch<GoldTrialBloc>().state.claiming;
+          return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg,
@@ -141,7 +140,7 @@ class _GoldTrialPromotionSheetState extends State<_GoldTrialPromotionSheet> {
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: _acceptedTerms,
-              onChanged: _claiming
+              onChanged: claiming
                   ? null
                   : (value) => setState(() => _acceptedTerms = value == true),
               title: const Text('Acepto los términos de la promoción'),
@@ -160,19 +159,22 @@ class _GoldTrialPromotionSheetState extends State<_GoldTrialPromotionSheet> {
             ),
             const SizedBox(height: AppSpacing.md),
             CiervoButton(
-              label: _claiming ? 'Activando...' : 'Activar Plan Gold',
+              label: claiming ? 'Activando...' : 'Activar Plan Gold',
               icon: Icons.workspace_premium_outlined,
-              state: _claiming
+              state: claiming
                   ? CiervoButtonState.loading
                   : CiervoButtonState.normal,
-              onPressed: _claiming ? null : _claim,
+              onPressed: claiming ? null : _claim,
             ),
             TextButton(
-              onPressed: _claiming ? null : _dismiss,
+              onPressed: claiming ? null : _dismiss,
               child: const Text('Ahora no'),
             ),
           ],
         ),
+      ),
+    );
+        },
       ),
     );
   }

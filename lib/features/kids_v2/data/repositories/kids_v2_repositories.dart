@@ -107,10 +107,12 @@ abstract interface class KidsRepository {
   Future<Result<ShieldDecision>> previewPaymentRequest(
     KidsShieldPreviewRequest request,
   );
+  Future<Result<KidsShieldSecurityStatus>> securityStatus({int? kidId});
   Future<Result<void>> registerSecurityAttempt(
     KidSecurityAttemptRequest request,
   );
   Future<Result<PaymentRequest>> createPaymentRequest(PayForMeCommand command);
+  Future<Result<PaymentRequest>> paymentRequest(int id);
   Future<Result<List<PaymentRequest>>> sentPaymentRequests();
   Future<Result<void>> cancelPaymentRequest(int id);
   Future<Result<KidsQrScanResponse>> scanQr(KidsQrScanRequest request);
@@ -160,6 +162,9 @@ class KidsRepositoryImpl implements KidsRepository {
     KidsShieldPreviewRequest request,
   ) => _guard(() => _remote.previewPaymentRequest(request));
   @override
+  Future<Result<KidsShieldSecurityStatus>> securityStatus({int? kidId}) =>
+      _guard(() => _remote.securityStatus(kidId: kidId));
+  @override
   Future<Result<void>> registerSecurityAttempt(
     KidSecurityAttemptRequest request,
   ) => _guard(() => _remote.registerSecurityAttempt(request));
@@ -167,6 +172,9 @@ class KidsRepositoryImpl implements KidsRepository {
   Future<Result<PaymentRequest>> createPaymentRequest(
     PayForMeCommand command,
   ) => _guard(() => _remote.createPaymentRequest(command));
+  @override
+  Future<Result<PaymentRequest>> paymentRequest(int id) =>
+      _guard(() => _remote.paymentRequest(id));
   @override
   Future<Result<List<PaymentRequest>>> sentPaymentRequests() =>
       _guard(_remote.sentPaymentRequests);

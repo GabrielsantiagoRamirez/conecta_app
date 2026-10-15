@@ -1,4 +1,3 @@
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/result/result.dart';
 import '../../data/repositories/kids_v2_repositories.dart';
 import '../../domain/models/kids_v2_models.dart';
@@ -70,29 +69,12 @@ class KidsShieldController {
       );
     }
 
-    final attempt = await _repository.registerSecurityAttempt(
-      KidSecurityAttemptRequest(
+    // El backend cuenta rechazos críticos en Shield; no duplicar attempt desde la app.
+    return Success(
+      KidsShieldState(
         resourceId: resourceId,
-        reasonCode:
-            decision.errorCode ?? decision.ruleMatched ?? decision.reason,
-      ),
-    );
-    return attempt.when(
-      success: (_) => Success(
-        KidsShieldState(
-          resourceId: resourceId,
-          decision: decision,
-          attemptRegistered: true,
-          message: decision.uiMessage,
-        ),
-      ),
-      failure: (error) => Success(
-        KidsShieldState(
-          resourceId: resourceId,
-          decision: decision,
-          message:
-              'La operación fue rechazada. ${UserErrorMessage.from(error)}',
-        ),
+        decision: decision,
+        message: decision.uiMessage,
       ),
     );
   }

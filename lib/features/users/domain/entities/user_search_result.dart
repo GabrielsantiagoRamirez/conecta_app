@@ -9,6 +9,7 @@ class UserSearchResult {
     this.photoUrl,
     this.distanceKm,
     this.canStartConversation = true,
+    this.canAddFriend = false,
     this.phoneMasked,
     this.matchedByPhone = false,
   });
@@ -22,6 +23,7 @@ class UserSearchResult {
   final String? photoUrl;
   final double? distanceKm;
   final bool canStartConversation;
+  final bool canAddFriend;
   final String? phoneMasked;
   final bool matchedByPhone;
 
@@ -35,7 +37,7 @@ class UserSearchResult {
 
   factory UserSearchResult.fromJson(Map<String, dynamic> json) =>
       UserSearchResult(
-        userId: '${json['userId'] ?? json['id'] ?? ''}',
+        userId: '${json['userId'] ?? json['globalUserId'] ?? json['id'] ?? ''}',
         fullName: _name(json),
         username: _optional(json['username'] ?? json['userName']),
         ciervoUserCode: _optional(
@@ -48,6 +50,7 @@ class UserSearchResult {
         ),
         distanceKm: _distance(json['distanceKm'] ?? json['DistanceKm']),
         canStartConversation: json['canStartConversation'] != false,
+        canAddFriend: json['canAddFriend'] == true,
         phoneMasked: _optional(json['phoneMasked']),
         matchedByPhone: json['matchedByPhone'] == true,
       );

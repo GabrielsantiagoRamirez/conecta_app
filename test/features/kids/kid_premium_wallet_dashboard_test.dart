@@ -40,7 +40,7 @@ void main() {
     );
 
     expect(find.text('MI WALLET'), findsOneWidget);
-    expect(find.text('Pinduck'), findsOneWidget);
+    expect(find.text('Pindunk'), findsOneWidget);
     expect(find.text('CIERVO SHIELD ACTIVO'), findsOneWidget);
     expect(find.text('Solicitar\npago'), findsOneWidget);
     expect(find.text('Tarjetas\ny NFC'), findsOneWidget);

@@ -11,7 +11,7 @@ import '../../../../app/app_router.dart';
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/kids/selected_kid_context.dart';
 import '../../../../shared/widgets/kids_mode_banner.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/experience/operational_session_id.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
@@ -23,13 +23,14 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../shared/widgets/ciervo_user_id_badge.dart';
 import '../../../../shared/widgets/ciervo_logo_mark.dart';
-import '../../../auth/domain/repositories/auth_repository.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
 import '../../../kids/presentation/pages/kids_page.dart';
 import '../../../memberships/presentation/pages/membership_page.dart';
-import '../../../move/presentation/pages/move_driver_page.dart';
 import '../../../kyc/presentation/pages/kyc_page.dart';
 import '../../../family_payments/presentation/pages/parent_payment_history_page.dart';
+import '../../../universal_nfc/presentation/pages/payment_methods_page.dart';
+import '../../../wallet/presentation/pages/nfc_physical_cards_page.dart';
 import '../../../cashback/presentation/pages/cashback_page.dart';
 import '../../../qr_wallet/presentation/pages/qr_wallet_page.dart';
 import '../../../delivery/presentation/pages/delivery_page.dart';
@@ -41,8 +42,8 @@ import '../../domain/entities/user_profile.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../../../wallet/domain/repositories/wallet_repository.dart';
 import '../widgets/email_verification_sheet.dart';
-import '../cubit/profile_cubit.dart';
-import '../cubit/profile_state.dart';
+import '../bloc/profile_bloc.dart';
+import '../bloc/profile_state.dart';
 import 'edit_profile_page.dart';
 import 'settings_page.dart';
 
@@ -53,8 +54,8 @@ class ProfilePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) =>
-          ProfileCubit(getIt<ProfileRepository>(), getIt<WalletRepository>())
-            ..loadProfile(),
+          ProfileBloc(getIt<ProfileRepository>(), getIt<WalletRepository>())
+            ..add(ProfileLoad()),
       child: const _ProfileView(),
     );
   }
@@ -65,7 +66,7 @@ class _ProfileView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<ProfileCubit, ProfileState>(
+    return BlocConsumer<ProfileBloc, ProfileState>(
       listener: (context, state) {
         if (state.errorMessage != null) {
           ScaffoldMessenger.of(
@@ -87,7 +88,8 @@ class _ProfileView extends StatelessWidget {
               ),
               Expanded(
                 child: RefreshIndicator(
-                  onRefresh: context.read<ProfileCubit>().loadProfile,
+                  onRefresh: () =>
+                      context.read<ProfileBloc>().run(ProfileLoad()),
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [
@@ -111,7 +113,9 @@ class _ProfileView extends StatelessWidget {
                               title: 'No pudimos cargar tu perfil',
                               description:
                                   state.errorMessage ?? 'Intenta nuevamente.',
-                              onRetry: context.read<ProfileCubit>().loadProfile,
+                              onRetry: () {
+                                context.read<ProfileBloc>().add(ProfileLoad());
+                              },
                             ),
                             _ => _ProfileContent(state: state),
                           },
@@ -168,8 +172,10 @@ class _ProfileContent extends StatelessWidget {
           variant: CiervoButtonVariant.secondary,
           icon: Icons.logout,
           onPressed: () {
-            context.read<ExperienceModeCubit>().requireSelection();
-            getIt<AuthRepository>().logout();
+            context.read<ExperienceModeBloc>().add(
+              const ExperienceModeRequireSelection(),
+            );
+            signOutWithAuthBloc();
           },
         ),
       ],
@@ -283,9 +289,8 @@ class _ProfileHeaderState extends State<_ProfileHeader> {
       ),
     );
     if (upload == true && mounted) {
-      await context.read<ProfileCubit>().uploadPhoto(
-        path: photo.path,
-        fileName: photo.name,
+      await context.read<ProfileBloc>().run(
+        ProfileUploadPhoto(path: photo.path, fileName: photo.name),
       );
     }
   }
@@ -384,7 +389,7 @@ class _ProfileHeaderState extends State<_ProfileHeader> {
                 Builder(
                   builder: (context) {
                     final uiMode = context
-                        .watch<ExperienceModeCubit>()
+                        .watch<ExperienceModeBloc>()
                         .state
                         .mode;
                     final raw = profile.displayOperationalSessionId!;
@@ -406,7 +411,9 @@ class _ProfileHeaderState extends State<_ProfileHeader> {
               _ProfileCiervoIdChip(
                 code: widget.ciervoUserCode,
                 loading: widget.loadingCiervoId,
-                onRetry: () => context.read<ProfileCubit>().refreshCiervoId(),
+                onRetry: () {
+                  context.read<ProfileBloc>().add(ProfileRefreshCiervoId());
+                },
               ),
               if (!profile.emailVerified && profile.email.isNotEmpty)
                 ActionChip(
@@ -559,10 +566,21 @@ class _AccountActions extends StatelessWidget {
             ).push(MaterialPageRoute<void>(builder: (_) => const KycPage())),
           ),
           _ActionTile(
-            icon: Icons.drive_eta_outlined,
-            title: 'Conducir con Ciervo Move',
+            icon: Icons.credit_card_outlined,
+            title: 'Mis tarjetas',
             onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const MoveDriverPage()),
+              MaterialPageRoute<void>(
+                builder: (_) => const PaymentMethodsPage(),
+              ),
+            ),
+          ),
+          _ActionTile(
+            icon: Icons.contactless_outlined,
+            title: 'NFC de pago',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const NfcPhysicalCardsPage(),
+              ),
             ),
           ),
           _ActionTile(
@@ -684,7 +702,7 @@ class _AccountActions extends StatelessWidget {
       ),
     );
     if (updated == true && context.mounted) {
-      context.read<ProfileCubit>().loadProfile();
+      context.read<ProfileBloc>().add(ProfileLoad());
     }
   }
 
@@ -784,10 +802,12 @@ class _ProfileFormState extends State<_ProfileForm> {
     if (!_formKey.currentState!.validate()) {
       return;
     }
-    await context.read<ProfileCubit>().updateProfile(
-      firstName: _firstNameController.text,
-      lastName: _lastNameController.text,
-      email: _emailController.text,
+    await context.read<ProfileBloc>().run(
+      ProfileUpdate(
+        firstName: _firstNameController.text,
+        lastName: _lastNameController.text,
+        email: _emailController.text,
+      ),
     );
   }
 

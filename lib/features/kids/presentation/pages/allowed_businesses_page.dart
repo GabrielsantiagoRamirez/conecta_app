@@ -8,8 +8,8 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../domain/repositories/kids_repository.dart';
-import '../cubit/kids_cubit.dart';
-import '../cubit/kids_state.dart';
+import '../bloc/kids_bloc.dart';
+import '../bloc/kids_state.dart';
 
 class AllowedBusinessesPage extends StatelessWidget {
   const AllowedBusinessesPage({required this.childId, super.key});
@@ -18,7 +18,8 @@ class AllowedBusinessesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocProvider(
     create: (_) =>
-        KidsCubit(getIt<KidsRepository>())..loadBusinessCandidates(childId),
+        KidsBloc(getIt<KidsRepository>())
+          ..add(KidsLoadBusinessCandidates(childId)),
     child: _AllowedBusinessesView(childId: childId),
   );
 }
@@ -73,18 +74,20 @@ class _AllowedBusinessesViewState extends State<_AllowedBusinessesView> {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
-      context.read<KidsCubit>().loadBusinessCandidates(
-        widget.childId,
-        query: _searchController.text.trim(),
-        city: _city,
-        categoryId: _categoryId,
+      context.read<KidsBloc>().add(
+        KidsLoadBusinessCandidates(
+          widget.childId,
+          query: _searchController.text.trim(),
+          city: _city,
+          categoryId: _categoryId,
+        ),
       );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocConsumer<KidsCubit, KidsState>(
+    return BlocConsumer<KidsBloc, KidsState>(
       listener: (context, state) {
         if (state.errorMessage != null) {
           ScaffoldMessenger.of(
@@ -233,10 +236,12 @@ class _AllowedBusinessesViewState extends State<_AllowedBusinessesView> {
                       ? null
                       : () async {
                           final saved = await context
-                              .read<KidsCubit>()
-                              .saveAllowedBusinesses(
-                                widget.childId,
-                                _selected.toList(),
+                              .read<KidsBloc>()
+                              .runFor<bool>(
+                                KidsSaveAllowedBusinesses(
+                                  widget.childId,
+                                  _selected.toList(),
+                                ),
                               );
                           if (saved && context.mounted) {
                             Navigator.of(context).pop(true);

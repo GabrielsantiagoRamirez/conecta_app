@@ -9,7 +9,8 @@ import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/currency_selector.dart';
 import '../../domain/repositories/wallet_repository.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
 
 class RechargeByCiervoIdPage extends StatefulWidget {
@@ -47,8 +48,8 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>()),
-      child: BlocConsumer<WalletCubit, WalletState>(
+      create: (_) => WalletBloc(getIt<WalletRepository>()),
+      child: BlocConsumer<WalletBloc, WalletState>(
         listener: (context, state) async {
           final message = state.errorMessage ?? state.successMessage;
           if (message != null) {
@@ -162,8 +163,8 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
                               onPressed: state.isLoading
                                   ? null
                                   : () => context
-                                        .read<WalletCubit>()
-                                        .pollRechargeIntent(intentId),
+                                        .read<WalletBloc>()
+                                        .add(WalletPollRechargeIntent(intentId)),
                             ),
                           ],
                         ],
@@ -198,13 +199,15 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
       );
       return;
     }
-    context.read<WalletCubit>().rechargeByCiervoId(
-      targetCiervoUserCode: code,
-      amount: amount,
-      currency: _currency,
-      description: _descriptionController.text.trim().isEmpty
-          ? 'Recarga CIERVO'
-          : _descriptionController.text.trim(),
+    context.read<WalletBloc>().add(
+      WalletRechargeByCiervoId(
+        targetCiervoUserCode: code,
+        amount: amount,
+        currency: _currency,
+        description: _descriptionController.text.trim().isEmpty
+            ? 'Recarga CIERVO'
+            : _descriptionController.text.trim(),
+      ),
     );
   }
 }

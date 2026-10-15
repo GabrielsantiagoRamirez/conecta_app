@@ -1,4 +1,3 @@
-import '../../../../core/country/country_registration.dart';
 import '../../domain/entities/payment_config.dart';
 import '../../domain/entities/payment_history_item.dart';
 import '../../domain/entities/payment_intent.dart';
@@ -10,23 +9,30 @@ class PaymentConfigDto {
     required this.isSandbox,
     required this.publicKey,
     required this.currency,
+    this.countryCode = '',
+    this.countryFromProfile = false,
+    this.assumedDefaultCountry = false,
     this.successUrl,
     this.failureUrl,
     this.pendingUrl,
   });
 
   factory PaymentConfigDto.fromJson(Map<String, dynamic> json) {
-    final currencyRaw = _string(json, const ['currency']);
+    final fromProfilePresent = json.containsKey('countryFromProfile');
+    final assumedPresent = json.containsKey('assumedDefaultCountry');
+    final countryFromProfile = _bool(json, const ['countryFromProfile']);
+    final assumedDefaultCountry = assumedPresent
+        ? _bool(json, const ['assumedDefaultCountry'])
+        : fromProfilePresent && !countryFromProfile;
     return PaymentConfigDto(
       provider: _string(json, const ['provider']),
       enabled: _bool(json, const ['enabled'], defaultValue: true),
       isSandbox: _bool(json, const ['isSandbox', 'sandbox']),
       publicKey: _string(json, const ['publicKey', 'public_key']),
-      currency: currencyRaw.isEmpty
-          ? CountryRegistration.currencyForCountry(
-              CountryRegistration.defaultCountryCode(),
-            )
-          : currencyRaw,
+      currency: _string(json, const ['currency']),
+      countryCode: _string(json, const ['countryCode', 'country_code']),
+      countryFromProfile: countryFromProfile,
+      assumedDefaultCountry: assumedDefaultCountry,
       successUrl: _stringOrNull(json, const ['successUrl']),
       failureUrl: _stringOrNull(json, const ['failureUrl']),
       pendingUrl: _stringOrNull(json, const ['pendingUrl']),
@@ -38,6 +44,9 @@ class PaymentConfigDto {
   final bool isSandbox;
   final String publicKey;
   final String currency;
+  final String countryCode;
+  final bool countryFromProfile;
+  final bool assumedDefaultCountry;
   final String? successUrl;
   final String? failureUrl;
   final String? pendingUrl;
@@ -48,6 +57,9 @@ class PaymentConfigDto {
     isSandbox: isSandbox,
     publicKey: publicKey,
     currency: currency,
+    countryCode: countryCode,
+    countryFromProfile: countryFromProfile,
+    assumedDefaultCountry: assumedDefaultCountry,
     successUrl: successUrl,
     failureUrl: failureUrl,
     pendingUrl: pendingUrl,
@@ -60,14 +72,22 @@ class PaymentIntentDto {
     required this.type,
     required this.status,
     required this.checkoutUrl,
+    this.preferenceId,
     this.amount,
     this.currency,
     this.countryCode,
+    this.publicKey,
+    this.checkoutHost,
+    this.countryFromProfile = false,
+    this.assumedDefaultCountry = false,
     this.membershipPlanId,
     this.receiptUrl,
   });
 
   factory PaymentIntentDto.fromJson(Map<String, dynamic> json) {
+    final fromProfilePresent = json.containsKey('countryFromProfile');
+    final assumedPresent = json.containsKey('assumedDefaultCountry');
+    final countryFromProfile = _bool(json, const ['countryFromProfile']);
     return PaymentIntentDto(
       id: _string(json, const ['paymentIntentId', 'id', 'intentId']),
       type: _string(json, const ['type']),
@@ -79,6 +99,11 @@ class PaymentIntentDto {
         'initPoint',
         'init_point',
       ]),
+      preferenceId: _stringOrNull(json, const [
+        'preferenceId',
+        'preference_id',
+        'providerPreferenceId',
+      ]),
       amount: _double(json, const ['amount', 'localChargeAmount']),
       currency: _stringOrNull(json, const ['currency', 'localChargeCurrency']),
       countryCode: _stringOrNull(json, const [
@@ -86,6 +111,12 @@ class PaymentIntentDto {
         'sellerCountryCode',
         'merchantCountryCode',
       ]),
+      publicKey: _stringOrNull(json, const ['publicKey', 'public_key']),
+      checkoutHost: _stringOrNull(json, const ['checkoutHost', 'checkout_host']),
+      countryFromProfile: countryFromProfile,
+      assumedDefaultCountry: assumedPresent
+          ? _bool(json, const ['assumedDefaultCountry'])
+          : fromProfilePresent && !countryFromProfile,
       membershipPlanId: _stringOrNull(json, const [
         'membershipPlanId',
         'planId',
@@ -98,9 +129,14 @@ class PaymentIntentDto {
   final String type;
   final String status;
   final String checkoutUrl;
+  final String? preferenceId;
   final double? amount;
   final String? currency;
   final String? countryCode;
+  final String? publicKey;
+  final String? checkoutHost;
+  final bool countryFromProfile;
+  final bool assumedDefaultCountry;
   final String? membershipPlanId;
   final String? receiptUrl;
 
@@ -109,9 +145,14 @@ class PaymentIntentDto {
     type: type,
     status: status,
     checkoutUrl: checkoutUrl,
+    preferenceId: preferenceId,
     amount: amount,
     currency: currency,
     countryCode: countryCode,
+    publicKey: publicKey,
+    checkoutHost: checkoutHost,
+    countryFromProfile: countryFromProfile,
+    assumedDefaultCountry: assumedDefaultCountry,
     membershipPlanId: membershipPlanId,
     receiptUrl: receiptUrl,
   );

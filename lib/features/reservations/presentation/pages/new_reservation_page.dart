@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/country/country_registration.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
@@ -10,100 +9,52 @@ import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../data/booking_repository.dart';
+import '../bloc/new_reservation_bloc.dart';
+import '../bloc/new_reservation_state.dart';
 import '../widgets/business_reservation_sheet.dart';
 
-class NewReservationPage extends StatefulWidget {
+class NewReservationPage extends StatelessWidget {
   const NewReservationPage({super.key});
 
   @override
-  State<NewReservationPage> createState() => _NewReservationPageState();
-}
-
-class _NewReservationPageState extends State<NewReservationPage> {
-  final _bookingRepository = getIt<BookingRepository>();
-  final _locationService = getIt<LocationService>();
-  final _profileRepository = getIt<ProfileRepository>();
-
-  bool _loading = true;
-  String? _error;
-  List<ReservableBusinessCatalogItem> _items = const [];
-  String _countryCode = CountryRegistration.defaultCountryCode();
-  String _city = CountryRegistration.defaultContext().city;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
-    try {
-      await _resolveCountryContext();
-      double? latitude;
-      double? longitude;
-      try {
-        final location = await _locationService.currentLocation();
-        latitude = location.latitude;
-        longitude = location.longitude;
-      } catch (_) {
-        // El listado también funciona por país/ciudad sin permiso GPS.
-      }
-      final result = await _bookingRepository.getReservableBusinesses(
-        countryCode: _countryCode,
-        city: _city,
-        latitude: latitude,
-        longitude: longitude,
-      );
-      final reservable = result.when(
-        success: (items) => items,
-        failure: (error) => throw error,
-      );
-      if (!mounted) return;
-      setState(() {
-        _items = reservable;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _resolveCountryContext() async {
-    final profileResult = await _profileRepository.getMe();
-    profileResult.when(
-      success: (profile) {
-        final code = (profile.countryCode ?? '').trim().toUpperCase();
-        final city = (profile.city ?? '').trim();
-        if (code.isNotEmpty) {
-          _countryCode = code;
-        }
-        _city = city.isNotEmpty
-            ? city
-            : CountryRegistration.contextForCode(
-                code.isNotEmpty ? code : _countryCode,
-              ).city;
-      },
-      failure: (_) {},
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => NewReservationBloc(
+        getIt<BookingRepository>(),
+        profile: getIt<ProfileRepository>(),
+        location: getIt<LocationService>(),
+      )..add(const NewReservationLoad()),
+      child: const _NewReservationView(),
     );
   }
+}
 
-  Future<void> _openReservation(ReservableBusinessCatalogItem item) async {
+class _NewReservationView extends StatelessWidget {
+  const _NewReservationView();
+
+  Future<void> _reload(BuildContext context) {
+    final bloc = context.read<NewReservationBloc>();
+    final done = bloc.stream.firstWhere(
+      (state) =>
+          state.status == NewReservationStatus.loaded ||
+          state.status == NewReservationStatus.empty ||
+          state.status == NewReservationStatus.failure,
+    );
+    bloc.add(const NewReservationLoad());
+    return done;
+  }
+
+  Future<void> _openReservation(
+    BuildContext context,
+    ReservableBusinessCatalogItem item,
+  ) async {
     final booking = await showBusinessReservationSheet(
       context,
       businessId: item.id,
       businessName: item.name,
       options: item.options,
     );
-    if (booking != null && mounted) {
+    if (booking != null && context.mounted) {
       Navigator.of(context).pop(true);
     }
   }
@@ -112,27 +63,34 @@ class _NewReservationPageState extends State<NewReservationPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Nueva reserva')),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: _loading
-            ? ListView(
+      body: BlocBuilder<NewReservationBloc, NewReservationState>(
+        builder: (context, state) {
+          return RefreshIndicator(
+            onRefresh: () => _reload(context),
+            child: switch (state.status) {
+              NewReservationStatus.initial ||
+              NewReservationStatus.loading => ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 children: const [
                   SizedBox(height: 120),
                   CiervoBrandLoader(message: 'Buscando comercios con reservas'),
                 ],
-              )
-            : _error != null
-            ? ListView(
+              ),
+              NewReservationStatus.failure => ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: [
-                  Text(_error!, textAlign: TextAlign.center),
-                  TextButton(onPressed: _load, child: const Text('Reintentar')),
+                  Text(
+                    state.errorMessage ?? 'Intenta nuevamente.',
+                    textAlign: TextAlign.center,
+                  ),
+                  TextButton(
+                    onPressed: () => _reload(context),
+                    child: const Text('Reintentar'),
+                  ),
                 ],
-              )
-            : _items.isEmpty
-            ? ListView(
+              ),
+              NewReservationStatus.empty => ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: const [
@@ -144,11 +102,11 @@ class _NewReservationPageState extends State<NewReservationPage> {
                     icon: Icons.event_busy_outlined,
                   ),
                 ],
-              )
-            : ListView.separated(
+              ),
+              NewReservationStatus.loaded => ListView.separated(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(AppSpacing.lg),
-                itemCount: _items.length + 1,
+                itemCount: state.items.length + 1,
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: AppSpacing.sm),
                 itemBuilder: (context, index) {
@@ -159,13 +117,16 @@ class _NewReservationPageState extends State<NewReservationPage> {
                       style: Theme.of(context).textTheme.bodyMedium,
                     );
                   }
-                  final item = _items[index - 1];
+                  final item = state.items[index - 1];
                   return _ReservableBusinessCard(
                     item: item,
-                    onTap: () => _openReservation(item),
+                    onTap: () => _openReservation(context, item),
                   );
                 },
               ),
+            },
+          );
+        },
       ),
     );
   }

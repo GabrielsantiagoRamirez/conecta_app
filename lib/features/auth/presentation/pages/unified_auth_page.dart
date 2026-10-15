@@ -17,15 +17,19 @@ import '../../../../core/utils/input_validators.dart';
 import '../../../../shared/widgets/admin_division_picker.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
+import '../../../onboarding/entry_permissions_prompt.dart';
+import '../widgets/google_continue_button.dart';
 import '../widgets/email_verification_info_dialog.dart';
 import '../widgets/email_verification_pending_screen.dart';
 import '../widgets/auth_email_verification_step.dart';
 import '../widgets/migration_splash_widget.dart';
 import '../../data/dtos/account_lookup_dto.dart';
 import '../../domain/repositories/auth_repository.dart';
-import '../cubit/auth_cubit.dart';
+import '../bloc/auth_bloc.dart';
+import '../bloc/auth_event.dart';
+import '../bloc/firebase_auth_bloc.dart';
+import '../bloc/firebase_auth_event.dart';
 import '../cubit/auth_state.dart';
-import '../cubit/firebase_auth_cubit.dart';
 import '../cubit/firebase_auth_state.dart';
 
 import '../../domain/entities/auth_flow.dart';
@@ -50,18 +54,20 @@ class UnifiedAuthPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(create: (_) => AuthCubit(getIt<AuthRepository>())),
+        BlocProvider(create: (_) => AuthBloc(getIt<AuthRepository>())),
         BlocProvider(
           create: (_) {
-            final cubit = FirebaseAuthCubit(
+            final bloc = FirebaseAuthBloc(
               getIt<AuthRepository>(),
               getIt<FirebaseAuthService>(),
               getIt<LocationService>(),
             );
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              cubit.captureLocation();
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              await EntryPermissionsPrompt.showIfNeeded(context);
+              if (!context.mounted) return;
+              bloc.add(const FirebaseAuthCaptureLocationRequested());
             });
-            return cubit;
+            return bloc;
           },
         ),
       ],
@@ -87,7 +93,14 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _documentController = TextEditingController();
+  final _phoneController = TextEditingController();
   _EmailStep _emailStep = _EmailStep.enterEmail;
+  bool _googleMode = false;
+  bool _completeExistingFirebaseProfile = false;
+  int _appliedRegistrationSeq = 0;
+  int _appliedPhoneErrorSeq = 0;
+  String? _phoneFieldError;
+  String? _googlePhotoUrl;
   AccountLookupResult? _lookup;
   String _registerCountryCode = CountryRegistration.defaultCountryCode();
   AdminDivisionSelection? _emailAdminDivision;
@@ -128,11 +141,16 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
     if (resolvedEmail.isEmpty) return;
 
     _emailVerificationModalShown = true;
-    final cubit = context.read<FirebaseAuthCubit>();
+    final bloc = context.read<FirebaseAuthBloc>();
     await showEmailVerificationInfoDialog(
       context,
       email: resolvedEmail,
-      onResend: cubit.resendEmailVerificationWithFeedback,
+      onResend: () {
+        final event =
+            FirebaseAuthResendEmailVerificationWithFeedbackRequested();
+        bloc.add(event);
+        return event.result;
+      },
     );
   }
 
@@ -144,6 +162,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
     _firstNameController.dispose();
     _lastNameController.dispose();
     _documentController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -181,48 +200,49 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       return;
     }
     setState(() => _lookupLoading = true);
-    final countryCode = context.read<FirebaseAuthCubit>().state.countryCode;
-    final result = await getIt<AuthRepository>().lookupAccount(
-      email: email,
-      countryCode: countryCode,
+    final countryCode = context.read<FirebaseAuthBloc>().state.countryCode;
+    final authBloc = context.read<AuthBloc>();
+    final before = authBloc.state.lookupSeq;
+    authBloc.add(
+      AuthLookupAccount(email: email, countryCode: countryCode),
+    );
+    final next = await authBloc.stream.firstWhere(
+      (state) => state.lookupSeq != before,
     );
     if (!mounted) return;
     setState(() => _lookupLoading = false);
 
-    result.when(
-      success: (lookup) {
-        setState(() {
-          _lookup = lookup;
-          if (!lookup.exists) {
-            _emailStep = _EmailStep.registerPassword;
-            return;
-          }
-          if (widget.startEmailRegistration) {
-            // En flujo de registro: cuenta existente → avisar e ir a login.
-            _emailStep = _EmailStep.chooseExistingAction;
-            return;
-          }
-          if (lookup.resolvedFlow == AuthFlow.legacyMigration) {
-            _emailStep = _EmailStep.enterPassword;
-            return;
-          }
-          if (lookup.shouldOfferEmailVerification) {
-            _emailStep = _EmailStep.chooseExistingAction;
-            return;
-          }
-          _emailStep = _EmailStep.enterPassword;
-        });
-      },
-      failure: (_) {
-        setState(() {
-          _lookup = null;
-          _emailStep = _EmailStep.registerPassword;
-        });
-      },
-    );
+    if (next.lookupFailed || next.lookup == null) {
+      setState(() {
+        _lookup = null;
+        _emailStep = _EmailStep.registerPassword;
+      });
+      return;
+    }
+    final lookup = next.lookup!;
+    setState(() {
+      _lookup = lookup;
+      if (!lookup.exists) {
+        _emailStep = _EmailStep.registerPassword;
+        return;
+      }
+      if (widget.startEmailRegistration) {
+        _emailStep = _EmailStep.chooseExistingAction;
+        return;
+      }
+      if (lookup.resolvedFlow == AuthFlow.legacyMigration) {
+        _emailStep = _EmailStep.enterPassword;
+        return;
+      }
+      if (lookup.shouldOfferEmailVerification) {
+        _emailStep = _EmailStep.chooseExistingAction;
+        return;
+      }
+      _emailStep = _EmailStep.enterPassword;
+    });
   }
 
-  Future<void> _submitEmailPassword() async {
+  void _submitEmailPassword() {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
 
@@ -233,24 +253,22 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       return;
     }
 
-    final cubit = context.read<FirebaseAuthCubit>();
+    final bloc = context.read<FirebaseAuthBloc>();
     final isLegacyMigration = _lookup?.resolvedFlow == AuthFlow.legacyMigration;
 
     if (isLegacyMigration) {
-      final ok = await cubit.migrateLegacyEmailWithPassword(
-        email: email,
-        password: password,
+      bloc.add(
+        FirebaseAuthMigrateLegacyEmailWithPasswordRequested(
+          email: email,
+          password: password,
+        ),
       );
-      if (!mounted) return;
-      if (ok) {
-        setState(() => _emailStep = _EmailStep.emailVerificationPending);
-        await _presentEmailVerificationModalIfNeeded(email: email);
-      }
       return;
     }
 
-    final ok = await cubit.loginWithEmail(email: email, password: password);
-    if (ok && mounted) context.go(AppRoutes.root);
+    bloc.add(
+      FirebaseAuthLoginWithEmailRequested(email: email, password: password),
+    );
   }
 
   Future<void> _submitRegisterPassword() async {
@@ -274,6 +292,10 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
   }
 
   Future<void> _submitRegisterProfile() async {
+    if (_googleMode || _completeExistingFirebaseProfile) {
+      await _submitExternalProfile();
+      return;
+    }
     if (_firstNameController.text.trim().isEmpty ||
         _lastNameController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -288,7 +310,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       );
       return;
     }
-    final ok = await context.read<FirebaseAuthCubit>().registerWithEmailAccount(
+    final event = FirebaseAuthRegisterWithEmailAccountRequested(
       email: _emailController.text.trim(),
       password: _passwordController.text,
       firstName: _firstNameController.text,
@@ -302,6 +324,8 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       province: _emailAdminDivision?.provinceName,
       cityCode: _emailAdminDivision?.cityCode,
     );
+    context.read<FirebaseAuthBloc>().add(event);
+    final ok = await event.result;
     if (!mounted) return;
     if (ok) {
       await _presentEmailVerificationModalIfNeeded(
@@ -309,6 +333,44 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       );
       if (mounted) context.go(AppRoutes.root);
     }
+  }
+
+  Future<void> _submitExternalProfile() async {
+    if (_firstNameController.text.trim().isEmpty ||
+        _lastNameController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Nombre y apellido son requeridos.')),
+      );
+      return;
+    }
+    final phone = _phoneController.text.trim();
+    if (_googleMode && phone.isNotEmpty && InputValidators.phone(phone) != null) {
+      setState(() => _phoneFieldError = InputValidators.phone(phone));
+      return;
+    }
+    if (_requiresAdminDivision(_registerCountryCode) &&
+        _emailAdminDivision == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecciona departamento y ciudad.')),
+      );
+      return;
+    }
+    final event = FirebaseAuthCompleteExternalProfileRequested(
+      firstName: _firstNameController.text,
+      lastName: _lastNameController.text,
+      email: _emailController.text.trim(),
+      countryCode: _registerCountryCode,
+      identityDocument: _documentController.text,
+      documentType: _documentType,
+      phone: _googleMode ? phone : null,
+      city: _emailAdminDivision?.cityName,
+      department: _emailAdminDivision?.departmentName,
+      region: _emailAdminDivision?.regionName,
+      province: _emailAdminDivision?.provinceName,
+      cityCode: _emailAdminDivision?.cityCode,
+    );
+    context.read<FirebaseAuthBloc>().add(event);
+    await event.result;
   }
 
   void _routeExistingEmailToLogin() {
@@ -320,8 +382,13 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       _emailStep = _EmailStep.enterEmail;
       _lookup = null;
       _emailVerificationModalShown = false;
+      _googleMode = false;
+      _completeExistingFirebaseProfile = false;
+      _phoneFieldError = null;
+      _googlePhotoUrl = null;
       _passwordController.clear();
       _confirmPasswordController.clear();
+      _phoneController.clear();
     });
   }
 
@@ -329,7 +396,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
   Widget build(BuildContext context) {
     return MultiBlocListener(
       listeners: [
-        BlocListener<AuthCubit, AuthState>(
+        BlocListener<AuthBloc, AuthState>(
           listener: (context, state) {
             if (state.status == AuthSubmissionStatus.failure &&
                 state.errorMessage != null) {
@@ -342,7 +409,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
             }
           },
         ),
-        BlocListener<FirebaseAuthCubit, FirebaseAuthState>(
+        BlocListener<FirebaseAuthBloc, FirebaseAuthState>(
           listener: (context, state) {
             final onEmailVerificationStep =
                 _emailStep == _EmailStep.emailVerificationPending;
@@ -357,6 +424,25 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
                 _presentEmailVerificationModalIfNeeded();
               });
             }
+            if (state.registrationSeq != _appliedRegistrationSeq) {
+              _appliedRegistrationSeq = state.registrationSeq;
+              _firstNameController.text = state.prefillName ?? '';
+              _lastNameController.text = state.prefillLastName ?? '';
+              if ((state.prefillEmail ?? '').isNotEmpty) {
+                _emailController.text = state.prefillEmail!;
+              }
+              setState(() {
+                _googleMode = state.googleMode;
+                _completeExistingFirebaseProfile = true;
+                _googlePhotoUrl = state.googlePhotoUrl;
+                _phoneFieldError = null;
+                _emailStep = _EmailStep.registerProfile;
+              });
+            }
+            if (state.phoneErrorSeq != _appliedPhoneErrorSeq) {
+              _appliedPhoneErrorSeq = state.phoneErrorSeq;
+              setState(() => _phoneFieldError = state.phoneFieldError);
+            }
             if (state.status == FirebaseAuthStatus.success) {
               _showFirebaseAuthSuccess(context, state);
               context.go(AppRoutes.root);
@@ -370,7 +456,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final firebaseState = context.watch<FirebaseAuthCubit>().state;
+              final firebaseState = context.watch<FirebaseAuthBloc>().state;
               final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
               final compactHeader =
                   keyboardOpen ||
@@ -466,8 +552,8 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
   }
 
   Widget _emailTab(BuildContext context) {
-    final firebaseState = context.watch<FirebaseAuthCubit>().state;
-    final authState = context.watch<AuthCubit>().state;
+    final firebaseState = context.watch<FirebaseAuthBloc>().state;
+    final authState = context.watch<AuthBloc>().state;
     final loading =
         _lookupLoading || firebaseState.isLoading || authState.isLoading;
 
@@ -501,17 +587,23 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
           EmailVerificationPendingScreen(
             email: _emailController.text.trim(),
             initialResendCooldown: context
-                .read<FirebaseAuthCubit>()
+                .read<FirebaseAuthBloc>()
                 .emailVerificationResendCooldownSeconds,
             serverError: firebaseState.errorMessage,
-            onConfirmed: () =>
-                context.read<FirebaseAuthCubit>().completeLegacyEmailMigration(
-                  email: _emailController.text.trim(),
-                  password: _passwordController.text,
-                ),
-            onResend: () => context
-                .read<FirebaseAuthCubit>()
-                .resendEmailVerificationWithFeedback(),
+            onConfirmed: () {
+              final event = FirebaseAuthCompleteLegacyEmailMigrationRequested(
+                email: _emailController.text.trim(),
+                password: _passwordController.text,
+              );
+              context.read<FirebaseAuthBloc>().add(event);
+              return event.result;
+            },
+            onResend: () {
+              final event =
+                  FirebaseAuthResendEmailVerificationWithFeedbackRequested();
+              context.read<FirebaseAuthBloc>().add(event);
+              return event.result;
+            },
             onChangeEmail: _resetEmailFlow,
           )
         else if (_emailStep == _EmailStep.enterPassword)
@@ -607,6 +699,26 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
                 ? CiervoButtonState.loading
                 : CiervoButtonState.normal,
             onPressed: loading ? null : _lookupEmail,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          const Row(
+            children: [
+              Expanded(child: Divider()),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: Text('o'),
+              ),
+              Expanded(child: Divider()),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          GoogleContinueButton(
+            loading: loading,
+            onPressed: loading
+                ? null
+                : () => context.read<FirebaseAuthBloc>().add(
+                    const FirebaseAuthGoogleRequested(),
+                  ),
           ),
           if (!isRegister)
             Align(
@@ -798,16 +910,39 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              IconButton(
-                tooltip: 'Cambiar correo',
-                onPressed: _resetEmailFlow,
-                icon: const Icon(Icons.edit_outlined),
-              ),
+              if (!_googleMode)
+                IconButton(
+                  tooltip: 'Cambiar correo',
+                  onPressed: _resetEmailFlow,
+                  icon: const Icon(Icons.edit_outlined),
+                ),
             ],
           ),
-          Text(_emailController.text.trim()),
+          if (_googleMode && (_googlePhotoUrl ?? '').isNotEmpty)
+            Align(
+              child: CircleAvatar(
+                radius: 28,
+                backgroundImage: NetworkImage(_googlePhotoUrl!),
+              ),
+            ),
+          if (_googleMode) ...[
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _emailController,
+              readOnly: true,
+              decoration: const InputDecoration(
+                labelText: 'Correo verificado',
+                prefixIcon: Icon(Icons.mark_email_read_outlined),
+              ),
+            ),
+          ] else
+            Text(_emailController.text.trim()),
           const SizedBox(height: AppSpacing.sm),
-          const Text('Completa los datos de tu cuenta Ciervo Club.'),
+          Text(
+            _googleMode
+                ? 'Google ya verificó tu correo. Completa los datos de tu cuenta.'
+                : 'Completa los datos de tu cuenta Ciervo Club.',
+          ),
           const SizedBox(height: AppSpacing.lg),
           TextField(
             controller: _firstNameController,
@@ -861,6 +996,22 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
             decoration: const InputDecoration(labelText: 'Número de documento'),
           ),
           const SizedBox(height: AppSpacing.md),
+          if (_googleMode) ...[
+            TextField(
+              controller: _phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'Teléfono (opcional)',
+                errorText: _phoneFieldError,
+              ),
+              onChanged: (_) {
+                if (_phoneFieldError != null) {
+                  setState(() => _phoneFieldError = null);
+                }
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           if (_requiresAdminDivision(_registerCountryCode)) ...[
             AdminDivisionPicker(
               countryCode: _registerCountryCode,

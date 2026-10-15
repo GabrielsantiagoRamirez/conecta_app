@@ -5,6 +5,7 @@ import '../../../../core/errors/app_exception.dart';
 import '../../../../core/errors/error_mapper.dart';
 import '../../../../core/logging/app_logger.dart';
 import '../../../../core/result/result.dart';
+import '../../../payments/domain/entities/payment_config.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
 import '../../domain/entities/ciervo_wallet_identity.dart';
 import '../../domain/entities/nfc_models.dart';
@@ -100,19 +101,29 @@ class WalletRepositoryImpl implements WalletRepository {
         'CL' => 'CLP',
         'CO' => 'COP',
         _ => throw const AppException(
-          message: 'El país del perfil no admite recargas Wallet.',
-          code: 'wallet_recharge_country_unsupported',
+          message: PaymentConfig.assumedCountryUserMessage,
+          code: 'assumed_default_country',
         ),
       };
+      final chargedAmount = CountryRegistration.mercadoPagoCheckoutAmount(
+        amount,
+        resolvedCurrency,
+      );
       final idempotencyKey = _uuid();
       final dto = await _remoteDataSource.createRechargeIntent(
         cardId,
-        amount,
+        chargedAmount.toDouble(),
         currency: resolvedCurrency,
         idempotencyKey: idempotencyKey,
         description: 'Recarga CIERVO Wallet',
       );
       final intent = dto.toDomain();
+      if (intent.assumedDefaultCountry) {
+        throw const AppException(
+          message: PaymentConfig.assumedCountryUserMessage,
+          code: 'assumed_default_country',
+        );
+      }
       if (!intent.isCheckoutHostAllowedFor(countryCode)) {
         throw const AppException(
           message: 'El checkout recibido no es válido para tu país.',
@@ -127,15 +138,20 @@ class WalletRepositoryImpl implements WalletRepository {
           currency: resolvedCurrency,
           countryCode: countryCode,
           idempotencyKey: idempotencyKey,
-          amount: amount,
+          amount: chargedAmount.toDouble(),
           cardId: cardId,
         ),
       );
-      final checkoutHost = Uri.parse(intent.checkoutUrl).host.toLowerCase();
+      final checkoutHost =
+          (intent.checkoutHost ?? Uri.parse(intent.checkoutUrl).host)
+              .toLowerCase();
+      final keyPrefix = (intent.publicKey ?? '').trim();
       _logger?.info(
         'Wallet recharge checkout created: intentId=${intent.id}, '
+        'preferenceId=${intent.preferenceId}, '
         'countryCode=$countryCode, currency=$resolvedCurrency, '
-        'checkoutHost=$checkoutHost',
+        'amount=$chargedAmount, checkoutHost=$checkoutHost'
+        '${keyPrefix.isEmpty ? '' : ', publicKeyPrefix=${keyPrefix.substring(0, keyPrefix.length < 12 ? keyPrefix.length : 12)}'}',
       );
       return Success(intent);
     } catch (error) {
@@ -150,11 +166,8 @@ class WalletRepositoryImpl implements WalletRepository {
     if (profileCountry == 'CL') return 'CLP';
     if (profileCountry == 'CO') return 'COP';
     final fromCard = preferred?.trim().toUpperCase();
-    return fromCard == 'CLP' || fromCard == 'COP'
-        ? fromCard!
-        : CountryRegistration.currencyForCountry(
-            CountryRegistration.defaultCountryCode(),
-          );
+    if (fromCard == 'CLP' || fromCard == 'COP') return fromCard!;
+    return '';
   }
 
   Future<String?> _profileCountryCode() async {
@@ -491,6 +504,14 @@ class WalletRepositoryImpl implements WalletRepository {
     required String cardUid,
     required String label,
     String? countryCode,
+    PhysicalNfcPurpose purpose = PhysicalNfcPurpose.pass,
+    int? childProfileId,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   }) async {
     try {
       final dto = await _remoteDataSource.registerPhysicalNfcCard(
@@ -498,6 +519,14 @@ class WalletRepositoryImpl implements WalletRepository {
         cardUid: cardUid,
         label: label,
         countryCode: countryCode,
+        purpose: purpose.apiValue,
+        childProfileId: childProfileId,
+        holderFirstName: holderFirstName,
+        holderLastName: holderLastName,
+        holderDocumentType: holderDocumentType,
+        holderDocumentNumber: holderDocumentNumber,
+        holderAge: holderAge,
+        holderGender: holderGender,
       );
       return Success(dto.toDomain());
     } catch (error) {
@@ -513,11 +542,15 @@ class WalletRepositoryImpl implements WalletRepository {
   Future<Result<PhysicalNfcCard>> updatePhysicalNfcCard({
     required int id,
     required String label,
+    PhysicalNfcPurpose? purpose,
+    int? childProfileId,
   }) async {
     try {
       final dto = await _remoteDataSource.updatePhysicalNfcCard(
         id: id,
         label: label,
+        purpose: purpose?.apiValue,
+        childProfileId: childProfileId,
       );
       return Success(dto.toDomain());
     } catch (error) {

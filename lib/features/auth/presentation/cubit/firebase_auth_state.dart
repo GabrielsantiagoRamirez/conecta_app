@@ -34,6 +34,14 @@ class FirebaseAuthState {
     this.checkUserFirebaseUid,
     this.checkUserPhone,
     this.checkUserEmail,
+    this.googleMode = false,
+    this.googlePhotoUrl,
+    this.prefillName,
+    this.prefillLastName,
+    this.prefillEmail,
+    this.phoneFieldError,
+    this.registrationSeq = 0,
+    this.phoneErrorSeq = 0,
   });
 
   final FirebaseAuthStatus status;
@@ -56,6 +64,14 @@ class FirebaseAuthState {
   final String? checkUserFirebaseUid;
   final String? checkUserPhone;
   final String? checkUserEmail;
+  final bool googleMode;
+  final String? googlePhotoUrl;
+  final String? prefillName;
+  final String? prefillLastName;
+  final String? prefillEmail;
+  final String? phoneFieldError;
+  final int registrationSeq;
+  final int phoneErrorSeq;
 
   bool get isLoading =>
       status == FirebaseAuthStatus.loading ||
@@ -91,6 +107,15 @@ class FirebaseAuthState {
     String? checkUserPhone,
     String? checkUserEmail,
     bool clearCheckUser = false,
+    bool? googleMode,
+    String? googlePhotoUrl,
+    String? prefillName,
+    String? prefillLastName,
+    String? prefillEmail,
+    String? phoneFieldError,
+    bool clearPhoneError = false,
+    int? registrationSeq,
+    int? phoneErrorSeq,
   }) {
     return FirebaseAuthState(
       status: status ?? this.status,
@@ -121,6 +146,16 @@ class FirebaseAuthState {
       checkUserEmail: clearCheckUser
           ? null
           : (checkUserEmail ?? this.checkUserEmail),
+      googleMode: googleMode ?? this.googleMode,
+      googlePhotoUrl: googlePhotoUrl ?? this.googlePhotoUrl,
+      prefillName: prefillName ?? this.prefillName,
+      prefillLastName: prefillLastName ?? this.prefillLastName,
+      prefillEmail: prefillEmail ?? this.prefillEmail,
+      phoneFieldError: clearPhoneError
+          ? null
+          : (phoneFieldError ?? this.phoneFieldError),
+      registrationSeq: registrationSeq ?? this.registrationSeq,
+      phoneErrorSeq: phoneErrorSeq ?? this.phoneErrorSeq,
     );
   }
 }

@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/di/service_locator.dart';
 import '../../../../core/layout/responsive_layout.dart';
+import '../../../kid_pay_for_me/presentation/pages/kid_pay_for_me_request_page.dart';
+import '../../../kids/presentation/pages/guardian_pay_for_me_page.dart';
 import '../../../../core/theme/app_radii.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../../../shared/widgets/staggered_reveal.dart';
 import '../../../chat_payments/presentation/pages/chat_gift_page.dart';
-import '../../../delivery/presentation/pages/customer_orders_page.dart';
+import '../../../loyalty/presentation/pages/loyalty_benefits_page.dart';
 import '../../../family_payments/presentation/pages/family_payment_methods_page.dart';
 import '../../../financial_history/presentation/pages/financial_history_page.dart';
 import '../../../kids/presentation/pages/kids_page.dart';
-import '../../../move/presentation/pages/move_home_page.dart';
 import '../../../pins/presentation/pages/pin_p2p_pay_page.dart';
 import '../../../pins/presentation/pages/pins_page.dart';
 import '../../../qr_hub/presentation/pages/qr_hub_page.dart';
@@ -20,12 +22,15 @@ import '../../../secure_shipment/presentation/pages/secure_shipment_create_page.
 import '../../../universal_nfc/presentation/pages/universal_nfc_pay_page.dart';
 import '../../../vakupli/presentation/pages/vakupli_page.dart';
 import '../../../wallet/domain/entities/wallet_card.dart';
-import '../../../wallet/domain/repositories/wallet_repository.dart';
+import '../bloc/home_services_bloc.dart';
 import '../../../wallet/presentation/pages/nfc_physical_cards_page.dart';
-import '../../../wallet/presentation/pages/payment_approval_request_page.dart';
 import '../../../wallet/presentation/pages/request_money_page.dart';
 import '../../../wallet/presentation/pages/transfer_page.dart';
 import '../../../wallet/presentation/pages/wallet_page.dart';
+import '../../../payment_engine/presentation/pages/payment_engine_home_page.dart';
+import '../../../ciervo_ai/presentation/pages/ciervo_ai_page.dart';
+import '../../../friends/presentation/pages/friends_page.dart';
+import '../../../commercial_trial/presentation/pages/commercial_trial_page.dart';
 import '../../../wallet/presentation/widgets/ciervo_digital_card.dart';
 
 /// Accesos rápidos del ecosistema CIERVO (Home, al final del feed).
@@ -37,6 +42,13 @@ class HomeServicesGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => HomeServicesBloc.create(),
+      child: Builder(builder: (context) => _grid(context)),
+    );
+  }
+
+  Widget _grid(BuildContext context) {
     final tiles = _tiles(context);
     final columns = switch (screenSizeOf(context)) {
       ScreenSize.compact => 2,
@@ -88,6 +100,13 @@ class HomeServicesGrid extends StatelessWidget {
   List<_ServiceTileData> _tiles(BuildContext context) {
     return [
       _ServiceTileData(
+        title: 'Ciervo AI',
+        subtitle: 'Planes; tú confirmas',
+        icon: Icons.auto_awesome,
+        badge: 'Nuevo',
+        onTap: () => _push(context, const CiervoAiPage()),
+      ),
+      _ServiceTileData(
         title: 'Leer QR',
         subtitle: 'Escanear',
         useCiervoLogo: true,
@@ -106,16 +125,22 @@ class HomeServicesGrid extends StatelessWidget {
         onTap: () => _push(context, const WalletPage()),
       ),
       _ServiceTileData(
-        title: 'Paga por mí',
-        subtitle: 'Enviar pago',
+        title: 'Pindunk',
+        subtitle: 'Que alguien pague por ti',
         icon: Icons.volunteer_activism_outlined,
         onTap: () => _push(context, const RequestMoneyPage()),
+      ),
+      _ServiceTileData(
+        title: 'Link de pago',
+        subtitle: 'QR, PIN o NFC Ciervo',
+        icon: Icons.qr_code_2_outlined,
+        onTap: () => _push(context, const PaymentEngineHomePage()),
       ),
       _ServiceTileData(
         title: 'Autorizarme',
         subtitle: 'el pago en línea',
         icon: Icons.verified_user_outlined,
-        onTap: () => _push(context, const PaymentApprovalRequestPage()),
+        onTap: () => _openAuthorize(context),
       ),
       _ServiceTileData(
         title: 'Paga por PIN',
@@ -142,6 +167,12 @@ class HomeServicesGrid extends StatelessWidget {
         onTap: () => _push(context, const ReservationsPage()),
       ),
       _ServiceTileData(
+        title: 'Amigos',
+        subtitle: 'Solicitudes y chat 1:1',
+        icon: Icons.people_outline,
+        onTap: () => _push(context, const FriendsPage()),
+      ),
+      _ServiceTileData(
         title: 'Envíos de regalo',
         subtitle: 'Enviar detalles con amor',
         icon: Icons.card_giftcard_outlined,
@@ -161,10 +192,10 @@ class HomeServicesGrid extends StatelessWidget {
         onTap: () => context.push('/master/payment-requests'),
       ),
       _ServiceTileData(
-        title: 'Solicita delivery',
-        subtitle: 'Pide lo que quieras',
-        icon: Icons.delivery_dining_outlined,
-        onTap: () => _openDelivery(context),
+        title: 'Mis beneficios',
+        subtitle: 'Cashback de cada comercio',
+        icon: Icons.loyalty_outlined,
+        onTap: () => _push(context, const LoyaltyBenefitsPage()),
       ),
       _ServiceTileData(
         title: 'Busca tu comercio',
@@ -172,6 +203,12 @@ class HomeServicesGrid extends StatelessWidget {
         icon: Icons.storefront_outlined,
         useCiervoBadge: true,
         onTap: () => _openFindCommerce(context),
+      ),
+      _ServiceTileData(
+        title: 'QR de prueba',
+        subtitle: 'Solicita tu QR gratis',
+        icon: Icons.qr_code_2_outlined,
+        onTap: () => _push(context, const CommercialTrialPage()),
       ),
       _ServiceTileData(
         title: 'Registrar tarjeta Kids',
@@ -186,19 +223,13 @@ class HomeServicesGrid extends StatelessWidget {
         onTap: () => _push(context, const FamilyPaymentMethodsPage()),
       ),
       _ServiceTileData(
-        title: 'Historial',
-        subtitle: 'Todos tus movimientos',
+        title: 'Estado de cuenta',
+        subtitle: 'Movimientos y saldo',
         icon: Icons.history,
         onTap: () => _push(context, const FinancialHistoryPage()),
       ),
       _ServiceTileData(
-        title: 'Ciervo Move',
-        subtitle: 'Transporte seguro',
-        icon: Icons.directions_car_outlined,
-        onTap: () => _push(context, const MoveHomePage()),
-      ),
-      _ServiceTileData(
-        title: 'NFC Universal',
+        title: 'Tap Pay',
         subtitle: 'Paga sin contacto',
         icon: Icons.contactless_outlined,
         onTap: () => _push(context, const UniversalNfcPayPage()),
@@ -216,18 +247,26 @@ class HomeServicesGrid extends StatelessWidget {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }
 
-  Future<WalletCard?> _primaryCard() async {
-    final result = await getIt<WalletRepository>().cards();
-    return result.when(
-      success: (cards) {
-        if (cards.isEmpty) return null;
-        for (final card in cards) {
-          if (card.isPrimary) return card;
-        }
-        return cards.first;
-      },
-      failure: (_) => null,
+  Future<void> _openAuthorize(BuildContext context) async {
+    final bloc = context.read<HomeServicesBloc>();
+    final seen = bloc.state.roleSeq;
+    bloc.add(const HomeServicesResolveRole());
+    final ready = await bloc.stream.firstWhere((state) => state.roleSeq != seen);
+    if (!context.mounted) return;
+    _push(
+      context,
+      ready.isKid
+          ? const KidPayForMeRequestPage()
+          : const GuardianPayForMePage(),
     );
+  }
+
+  Future<WalletCard?> _primaryCard(BuildContext context) async {
+    final bloc = context.read<HomeServicesBloc>();
+    final seen = bloc.state.cardSeq;
+    bloc.add(const HomeServicesLoadPrimaryCard());
+    final ready = await bloc.stream.firstWhere((state) => state.cardSeq != seen);
+    return ready.primaryCard;
   }
 
   Future<void> _openMoneyOrSecureShipment(BuildContext context) async {
@@ -244,7 +283,7 @@ class HomeServicesGrid extends StatelessWidget {
               subtitle: const Text('Envío instantáneo CIERVO'),
               onTap: () async {
                 Navigator.pop(sheetContext);
-                final card = await _primaryCard();
+                final card = await _primaryCard(context);
                 if (!context.mounted) return;
                 _push(context, TransferPage(card: card));
               },
@@ -264,21 +303,6 @@ class HomeServicesGrid extends StatelessWidget {
     );
   }
 
-  void _openDelivery(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Elige un comercio en Inicio y pide delivery desde su ficha.',
-        ),
-      ),
-    );
-    if (onFindCommerce != null) {
-      onFindCommerce!();
-      return;
-    }
-    _push(context, const CustomerOrdersPage());
-  }
-
   void _openFindCommerce(BuildContext context) {
     if (onFindCommerce != null) {
       onFindCommerce!();
@@ -292,7 +316,7 @@ class HomeServicesGrid extends StatelessWidget {
   }
 
   Future<void> _openPinFlow(BuildContext context) async {
-    final card = await _primaryCard();
+    final card = await _primaryCard(context);
     if (!context.mounted) return;
     if (card == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -330,7 +354,7 @@ class HomeServicesGrid extends StatelessWidget {
   }
 
   Future<void> _openPhysicalCard(BuildContext context) async {
-    final card = await _primaryCard();
+    final card = await _primaryCard(context);
     if (!context.mounted) return;
     _push(context, NfcPhysicalCardsPage(walletCard: card));
   }
@@ -406,17 +430,7 @@ class _ServiceTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (tile.useCiervoLogo)
-                        Image.asset(
-                          'assets/branding/ciervo_head_gold.png',
-                          width: _logoSize,
-                          height: _logoSize,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => const Icon(
-                            Icons.pets,
-                            color: CiervoBrandColors.gold,
-                            size: _iconSize,
-                          ),
-                        )
+                        const CiervoLogoMark(size: _logoSize)
                       else
                         Icon(
                           tile.icon ?? Icons.apps,
@@ -478,16 +492,7 @@ class _ServiceTile extends StatelessWidget {
                 Positioned(
                   top: 6,
                   right: 6,
-                  child: Image.asset(
-                    'assets/branding/ciervo_head_gold.png',
-                    width: 18,
-                    height: 18,
-                    errorBuilder: (_, _, _) => const Icon(
-                      Icons.pets,
-                      size: 14,
-                      color: CiervoBrandColors.gold,
-                    ),
-                  ),
+                  child: CiervoLogoMark(size: 18),
                 ),
             ],
           ),

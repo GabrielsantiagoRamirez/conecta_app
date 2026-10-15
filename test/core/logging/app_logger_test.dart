@@ -15,7 +15,7 @@ void main() {
     expect(result, isNot(contains(jwt)));
   });
 
-  test('redacta token de proveedor, PII y cuerpos de media MOVE', () {
+  test('redacta token de proveedor, PII y cuerpos de media', () {
     final result = sanitizeForLog(
       '{"externalProviderToken":"provider-secret",'
       '"firstNames":"Persona Demo","documentNumber":"DEMO0001",'

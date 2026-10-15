@@ -153,6 +153,16 @@ class KidsRepositoryImpl implements KidsRepository {
   }
 
   @override
+  Future<Result<void>> addAllowedBusiness(String childId, int businessId) async {
+    try {
+      await _remoteDataSource.addAllowedBusiness(childId, businessId);
+      return const Success<void>(null);
+    } catch (error) {
+      return Failure(ErrorMapper.fromObject(error));
+    }
+  }
+
+  @override
   Future<Result<Map<String, dynamic>>> spendingLimits(String childId) async {
     try {
       return Success(await _remoteDataSource.spendingLimits(childId));
@@ -413,6 +423,12 @@ class KidsRepositoryImpl implements KidsRepository {
     required String childWalletCardId,
     required String cardUid,
     required String label,
+    String? holderFirstName,
+    String? holderLastName,
+    String? holderDocumentType,
+    String? holderDocumentNumber,
+    int? holderAge,
+    String? holderGender,
   }) async {
     try {
       await _remoteDataSource.associateChildNfc(
@@ -420,6 +436,12 @@ class KidsRepositoryImpl implements KidsRepository {
         childWalletCardId: childWalletCardId,
         cardUid: cardUid,
         label: label,
+        holderFirstName: holderFirstName,
+        holderLastName: holderLastName,
+        holderDocumentType: holderDocumentType,
+        holderDocumentNumber: holderDocumentNumber,
+        holderAge: holderAge,
+        holderGender: holderGender,
       );
       return const Success<void>(null);
     } catch (error) {

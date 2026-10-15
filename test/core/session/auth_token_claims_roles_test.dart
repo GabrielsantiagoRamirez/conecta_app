@@ -25,7 +25,7 @@ void main() {
     );
   });
 
-  test('MOVE Client gate fails closed for ambiguous and non-client JWTs', () {
+  test('Client explícito falla cerrado en JWT ambiguos', () {
     expect(AuthTokenClaims.fromJwt(_jwt({'role': 1})).isExplicitClient, isTrue);
     expect(
       AuthTokenClaims.fromJwt(_jwt({'role': '1'})).isExplicitClient,

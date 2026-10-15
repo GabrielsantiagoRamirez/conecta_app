@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/di/service_locator.dart';
 import '../../core/geo/geo_repository.dart';
 import '../../core/theme/app_spacing.dart';
+import 'geo_preview_bloc.dart';
 
 /// Vista previa de mapa real (Google Maps en modo lite) con la dirección
 /// resuelta vía `/api/geo/reverse`. Al tocarla abre Google Maps externo.
-class LocationMapPreview extends StatefulWidget {
+class LocationMapPreview extends StatelessWidget {
   const LocationMapPreview({
     required this.latitude,
     required this.longitude,
@@ -25,44 +27,59 @@ class LocationMapPreview extends StatefulWidget {
   final bool showAddressLabel;
 
   @override
-  State<LocationMapPreview> createState() => _LocationMapPreviewState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => GeoPreviewBloc(getIt<GeoRepository>())
+        ..add(
+          GeoPreviewResolve(latitude: latitude, longitude: longitude),
+        ),
+      child: _LocationMapBody(
+        latitude: latitude,
+        longitude: longitude,
+        height: height,
+        borderRadius: borderRadius,
+        showAddressLabel: showAddressLabel,
+      ),
+    );
+  }
 }
 
-class _LocationMapPreviewState extends State<LocationMapPreview> {
-  String? _address;
-  String? _mapsUrl;
-  bool _loading = true;
+class _LocationMapBody extends StatefulWidget {
+  const _LocationMapBody({
+    required this.latitude,
+    required this.longitude,
+    this.height = 120,
+    this.borderRadius = const BorderRadius.vertical(top: Radius.circular(14)),
+    this.showAddressLabel = true,
+  });
+
+  final double latitude;
+  final double longitude;
+  final double height;
+  final BorderRadius borderRadius;
+  final bool showAddressLabel;
 
   @override
-  void initState() {
-    super.initState();
-    _loadAddress();
+  State<_LocationMapBody> createState() => _LocationMapBodyState();
+}
+
+class _LocationMapBodyState extends State<_LocationMapBody> {
+  @override
+  void didUpdateWidget(covariant _LocationMapBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.latitude != widget.latitude ||
+        oldWidget.longitude != widget.longitude) {
+      context.read<GeoPreviewBloc>().add(
+        GeoPreviewResolve(
+          latitude: widget.latitude,
+          longitude: widget.longitude,
+        ),
+      );
+    }
   }
 
-  Future<void> _loadAddress() async {
-    final result = await getIt<GeoRepository>().reverse(
-      latitude: widget.latitude,
-      longitude: widget.longitude,
-    );
-    if (!mounted) return;
-    result.when(
-      success: (geo) => setState(() {
-        _loading = false;
-        _address = geo.displayLine.isNotEmpty
-            ? geo.displayLine
-            : '${widget.latitude.toStringAsFixed(4)}, ${widget.longitude.toStringAsFixed(4)}';
-        _mapsUrl = geo.mapsUrl;
-      }),
-      failure: (_) => setState(() {
-        _loading = false;
-        _address =
-            '${widget.latitude.toStringAsFixed(4)}, ${widget.longitude.toStringAsFixed(4)}';
-      }),
-    );
-  }
-
-  Future<void> _openMaps() async {
-    final url = _mapsUrl;
+  Future<void> _openMaps(String? mapsUrl) async {
+    final url = mapsUrl;
     if (url == null || url.isEmpty) {
       final fallback = Uri.parse(
         'https://www.google.com/maps/search/?api=1&query=${widget.latitude},${widget.longitude}',
@@ -76,7 +93,8 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
   @override
   Widget build(BuildContext context) {
     final target = LatLng(widget.latitude, widget.longitude);
-    return ClipRRect(
+    return BlocBuilder<GeoPreviewBloc, GeoPreviewState>(
+      builder: (context, geo) => ClipRRect(
       borderRadius: widget.borderRadius,
       child: SizedBox(
         height: widget.height,
@@ -98,7 +116,7 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
               markers: {
                 Marker(markerId: const MarkerId('location'), position: target),
               },
-              onTap: (_) => _openMaps(),
+              onTap: (_) => _openMaps(geo.mapsUrl),
             ),
             if (widget.showAddressLabel)
               Positioned(
@@ -111,7 +129,7 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
                   ).colorScheme.surface.withValues(alpha: 0.92),
                   borderRadius: BorderRadius.circular(8),
                   child: InkWell(
-                    onTap: _openMaps,
+                    onTap: () => _openMaps(geo.mapsUrl),
                     borderRadius: BorderRadius.circular(8),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
@@ -122,9 +140,9 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
                         children: [
                           Expanded(
                             child: Text(
-                              _loading
+                              geo.loading
                                   ? 'Obteniendo dirección…'
-                                  : (_address ?? ''),
+                                  : (geo.address ?? ''),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelSmall,
@@ -139,6 +157,7 @@ class _LocationMapPreviewState extends State<LocationMapPreview> {
               ),
           ],
         ),
+      ),
       ),
     );
   }

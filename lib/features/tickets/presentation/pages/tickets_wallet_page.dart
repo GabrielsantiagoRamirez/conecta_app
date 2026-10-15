@@ -1,37 +1,53 @@
 // ignore_for_file: unnecessary_underscores, deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
+import '../../../users/domain/entities/user_search_result.dart';
+import '../../../users/presentation/pages/user_search_page.dart';
 import '../../domain/models/ticket_models.dart';
 import '../../domain/repositories/tickets_repository.dart';
+import '../bloc/tickets_wallet_bloc.dart';
+import '../bloc/tickets_wallet_state.dart';
 
-class TicketsWalletPage extends StatefulWidget {
+class TicketsWalletPage extends StatelessWidget {
   const TicketsWalletPage({super.key});
 
   @override
-  State<TicketsWalletPage> createState() => _TicketsWalletPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          TicketsWalletBloc(getIt<TicketsRepository>())
+            ..add(const TicketsWalletLoad()),
+      child: const _TicketsWalletView(),
+    );
+  }
 }
 
-class _TicketsWalletPageState extends State<TicketsWalletPage>
+class _TicketsWalletView extends StatefulWidget {
+  const _TicketsWalletView();
+
+  @override
+  State<_TicketsWalletView> createState() => _TicketsWalletViewState();
+}
+
+class _TicketsWalletViewState extends State<_TicketsWalletView>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  late Future<_WalletData> _future;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
-    _future = _load();
   }
 
   @override
@@ -40,32 +56,17 @@ class _TicketsWalletPageState extends State<TicketsWalletPage>
     super.dispose();
   }
 
-  Future<_WalletData> _load() async {
-    final repo = getIt<TicketsRepository>();
-    final active = await repo.walletTickets();
-    final history = await repo.walletHistory();
-    final errors = <String>[];
-    final activeItems = active.when(
-      success: (value) => value,
-      failure: (error) {
-        errors.add(UserErrorMessage.from(error));
-        return const <WalletTicket>[];
-      },
+  Future<void> _reload() {
+    final bloc = context.read<TicketsWalletBloc>();
+    final done = bloc.stream.firstWhere(
+      (state) =>
+          state.status == TicketsWalletStatus.loaded ||
+          state.status == TicketsWalletStatus.empty ||
+          state.status == TicketsWalletStatus.failure,
     );
-    final historyItems = history.when(
-      success: (value) => value,
-      failure: (error) {
-        errors.add(UserErrorMessage.from(error));
-        return const <WalletTicket>[];
-      },
-    );
-    if (errors.isNotEmpty && activeItems.isEmpty && historyItems.isEmpty) {
-      throw Exception(errors.first);
-    }
-    return _WalletData(active: activeItems, history: historyItems);
+    bloc.add(const TicketsWalletLoad());
+    return done;
   }
-
-  void _reload() => setState(() => _future = _load());
 
   @override
   Widget build(BuildContext context) {
@@ -87,32 +88,31 @@ class _TicketsWalletPageState extends State<TicketsWalletPage>
           ),
         ],
       ),
-      body: FutureBuilder<_WalletData>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
+      body: BlocBuilder<TicketsWalletBloc, TicketsWalletState>(
+        builder: (context, state) {
+          if (state.status == TicketsWalletStatus.initial ||
+              state.status == TicketsWalletStatus.loading) {
             return const CiervoLoadingState(itemCount: 4);
           }
-          if (snapshot.hasError) {
+          if (state.status == TicketsWalletStatus.failure) {
             return CiervoErrorState(
               title: 'No pudimos cargar tus entradas',
-              description: UserErrorMessage.from(snapshot.error!),
+              description: state.errorMessage ?? 'Intenta nuevamente.',
               onRetry: _reload,
             );
           }
-          final data = snapshot.data!;
           return TabBarView(
             controller: _tabs,
             children: [
               _TicketList(
-                items: data.active,
+                items: state.active,
                 emptyTitle: 'Sin entradas activas',
                 emptyDescription:
                     'Cuando compres cine, conciertos u otros eventos aparecerán aquí.',
                 onRefresh: _reload,
               ),
               _TicketList(
-                items: data.history,
+                items: state.history,
                 emptyTitle: 'Sin historial',
                 emptyDescription:
                     'Tus entradas usadas o canceladas saldrán aquí.',
@@ -126,13 +126,6 @@ class _TicketsWalletPageState extends State<TicketsWalletPage>
   }
 }
 
-class _WalletData {
-  const _WalletData({required this.active, required this.history});
-
-  final List<WalletTicket> active;
-  final List<WalletTicket> history;
-}
-
 class _TicketList extends StatelessWidget {
   const _TicketList({
     required this.items,
@@ -144,7 +137,7 @@ class _TicketList extends StatelessWidget {
   final List<WalletTicket> items;
   final String emptyTitle;
   final String emptyDescription;
-  final VoidCallback onRefresh;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +151,7 @@ class _TicketList extends StatelessWidget {
       );
     }
     return RefreshIndicator(
-      onRefresh: () async => onRefresh(),
+      onRefresh: onRefresh,
       child: ListView.separated(
         padding: const EdgeInsets.all(AppSpacing.md),
         itemCount: items.length,
@@ -191,41 +184,38 @@ class _TicketList extends StatelessWidget {
   }
 }
 
-class TicketWalletDetailPage extends StatefulWidget {
+class TicketWalletDetailPage extends StatelessWidget {
   const TicketWalletDetailPage({required this.ticketId, super.key});
 
   final String ticketId;
 
   @override
-  State<TicketWalletDetailPage> createState() => _TicketWalletDetailPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          TicketsWalletBloc(getIt<TicketsRepository>())
+            ..add(TicketsWalletLoadDetail(ticketId)),
+      child: _TicketWalletDetailView(ticketId: ticketId),
+    );
+  }
 }
 
-class _TicketWalletDetailPageState extends State<TicketWalletDetailPage> {
-  late Future<WalletTicket> _future;
-  bool _busy = false;
+class _TicketWalletDetailView extends StatelessWidget {
+  const _TicketWalletDetailView({required this.ticketId});
 
-  @override
-  void initState() {
-    super.initState();
-    _future = _load();
-  }
+  final String ticketId;
 
-  Future<WalletTicket> _load() async {
-    final result = await getIt<TicketsRepository>().walletTicket(
-      widget.ticketId,
-    );
-    return result.when(
-      success: (value) => value,
-      failure: (error) => throw error,
-    );
-  }
-
-  Future<void> _cancel(WalletTicket ticket) async {
+  Future<bool> _confirm(
+    BuildContext context, {
+    required String title,
+    required String body,
+    required String confirm,
+  }) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Cancelar entrada'),
-        content: const Text('¿Seguro que quieres cancelar esta entrada?'),
+        title: Text(title),
+        content: Text(body),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -233,161 +223,188 @@ class _TicketWalletDetailPageState extends State<TicketWalletDetailPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sí, cancelar'),
+            child: Text(confirm),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    final result = await getIt<TicketsRepository>().cancelTicket(
-      ticket.ticketId,
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Entrada cancelada.')));
-        setState(() => _future = _load());
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
-  }
-
-  Future<void> _refund(WalletTicket ticket) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Solicitar reembolso'),
-        content: const Text('¿Quieres solicitar el reembolso de esta entrada?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('No'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Sí, reembolsar'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    setState(() => _busy = true);
-    final result = await getIt<TicketsRepository>().refundTicket(
-      ticket.ticketId,
-    );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    result.when(
-      success: (_) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Reembolso solicitado.')));
-        setState(() => _future = _load());
-      },
-      failure: (error) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
-    );
+    return ok == true;
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Detalle de entrada')),
-      body: FutureBuilder<WalletTicket>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const CiervoLoadingState(itemCount: 3);
-          }
-          if (snapshot.hasError) {
-            return CiervoErrorState(
-              title: 'No pudimos cargar la entrada',
-              description: UserErrorMessage.from(snapshot.error!),
-              onRetry: () => setState(() => _future = _load()),
-            );
-          }
-          final ticket = snapshot.data!;
-          final qr = ticket.qr ?? ticket.ticketId;
-          return ListView(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              Text(
-                ticket.title,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+    return BlocListener<TicketsWalletBloc, TicketsWalletState>(
+      listenWhen: (previous, current) =>
+          current.actionToken != previous.actionToken &&
+          current.actionMessage != null,
+      listener: (context, state) {
+        final message = state.actionMessage;
+        if (message == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Detalle de entrada')),
+        body: BlocBuilder<TicketsWalletBloc, TicketsWalletState>(
+          builder: (context, state) {
+            final ticket = state.ticket;
+            if ((state.status == TicketsWalletStatus.initial ||
+                    state.status == TicketsWalletStatus.loading) &&
+                ticket == null) {
+              return const CiervoLoadingState(itemCount: 3);
+            }
+            if (state.status == TicketsWalletStatus.failure || ticket == null) {
+              return CiervoErrorState(
+                title: 'No pudimos cargar la entrada',
+                description: state.errorMessage ?? 'Intenta nuevamente.',
+                onRetry: () => context.read<TicketsWalletBloc>().add(
+                  TicketsWalletLoadDetail(ticketId),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text('${ticket.ticketId} · ${ticket.status}'),
-              if (ticket.venue != null) Text(ticket.venue!),
-              if (ticket.startsAt != null)
+              );
+            }
+            final qr = ticket.qr ?? ticket.ticketId;
+            final busy = state.status == TicketsWalletStatus.submitting;
+            return ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
                 Text(
-                  DisplayFormatters.formatDate(
-                    ticket.startsAt!,
-                    includeTime: true,
+                  ticket.title,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              if (ticket.seatIds.isNotEmpty)
-                Text('Asientos: ${ticket.seatIds.join(', ')}'),
-              if (ticket.amount != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  DisplayFormatters.formatMoney(
-                    ticket.amount!,
-                    currency: ticket.currency,
+                const SizedBox(height: AppSpacing.xs),
+                Text('${ticket.ticketId} · ${ticket.status}'),
+                if (ticket.venue != null) Text(ticket.venue!),
+                if (ticket.startsAt != null)
+                  Text(
+                    DisplayFormatters.formatDate(
+                      ticket.startsAt!,
+                      includeTime: true,
+                    ),
                   ),
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleMedium?.copyWith(color: scheme.primary),
+                if (ticket.seatIds.isNotEmpty)
+                  Text('Asientos: ${ticket.seatIds.join(', ')}'),
+                if (ticket.amount != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    DisplayFormatters.formatMoney(
+                      ticket.amount!,
+                      currency: ticket.currency,
+                    ),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(color: scheme.primary),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: QrImageView(
+                      data: qr.startsWith('CIERVO-TICKET-')
+                          ? qr
+                          : 'CIERVO-TICKET-$qr',
+                      size: 220,
+                      backgroundColor: Colors.white,
+                    ),
+                  ),
                 ),
+                const SizedBox(height: AppSpacing.lg),
+                if (!busy) ...[
+                  CiervoButton(
+                    label: 'Regalar entrada',
+                    onPressed: () async {
+                      final picked = await Navigator.of(context)
+                          .push<UserSearchResult>(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const UserSearchPage(pickRecipient: true),
+                            ),
+                          );
+                      if (picked == null || !context.mounted) return;
+                      context.read<TicketsWalletBloc>().add(
+                        TicketsWalletGift(
+                          ticketId: ticket.ticketId,
+                          recipientName: picked.fullName,
+                          recipientUserId: int.tryParse(picked.userId),
+                          recipientCiervoUserCode: picked.ciervoUserCode,
+                        ),
+                      );
+                    },
+                  ),
+                  if (ticket.giftId != null && ticket.giftId!.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    CiervoButton(
+                      label: 'Aceptar regalo',
+                      onPressed: () => context.read<TicketsWalletBloc>().add(
+                        TicketsWalletRespondGift(
+                          ticketId: ticket.ticketId,
+                          giftId: ticket.giftId!,
+                          accept: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    CiervoButton(
+                      label: 'Rechazar regalo',
+                      variant: CiervoButtonVariant.secondary,
+                      onPressed: () => context.read<TicketsWalletBloc>().add(
+                        TicketsWalletRespondGift(
+                          ticketId: ticket.ticketId,
+                          giftId: ticket.giftId!,
+                          accept: false,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.sm),
+                  CiervoButton(
+                    label: 'Cancelar entrada',
+                    variant: CiervoButtonVariant.secondary,
+                    onPressed: () async {
+                      final ok = await _confirm(
+                        context,
+                        title: 'Cancelar entrada',
+                        body: '¿Seguro que quieres cancelar esta entrada?',
+                        confirm: 'Sí, cancelar',
+                      );
+                      if (!ok || !context.mounted) return;
+                      context.read<TicketsWalletBloc>().add(
+                        TicketsWalletCancel(ticket.ticketId),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  CiervoButton(
+                    label: 'Solicitar reembolso',
+                    variant: CiervoButtonVariant.secondary,
+                    onPressed: () async {
+                      final ok = await _confirm(
+                        context,
+                        title: 'Solicitar reembolso',
+                        body:
+                            '¿Quieres solicitar el reembolso de esta entrada?',
+                        confirm: 'Sí, reembolsar',
+                      );
+                      if (!ok || !context.mounted) return;
+                      context.read<TicketsWalletBloc>().add(
+                        TicketsWalletRefund(ticket.ticketId),
+                      );
+                    },
+                  ),
+                ] else
+                  const Center(child: CircularProgressIndicator()),
               ],
-              const SizedBox(height: AppSpacing.lg),
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: QrImageView(
-                    data: qr.startsWith('CIERVO-TICKET-')
-                        ? qr
-                        : 'CIERVO-TICKET-$qr',
-                    size: 220,
-                    backgroundColor: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              if (!_busy) ...[
-                CiervoButton(
-                  label: 'Cancelar entrada',
-                  variant: CiervoButtonVariant.secondary,
-                  onPressed: () => _cancel(ticket),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                CiervoButton(
-                  label: 'Solicitar reembolso',
-                  variant: CiervoButtonVariant.secondary,
-                  onPressed: () => _refund(ticket),
-                ),
-              ] else
-                const Center(child: CircularProgressIndicator()),
-            ],
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

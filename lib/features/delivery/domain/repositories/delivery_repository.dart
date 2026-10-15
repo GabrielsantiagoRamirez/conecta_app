@@ -33,6 +33,10 @@ abstract interface class DeliveryRepository {
     double? longitude,
     String? notes,
     String? childProfileId,
+    int? recipientUserId,
+    String? recipientCiervoUserCode,
+    bool notifyRecipient = true,
+    bool useRecipientDefaultAddress = false,
     bool legacyDeliveryContract = false,
   });
   Future<Result<DeliveryPaymentResult>> payOrder({

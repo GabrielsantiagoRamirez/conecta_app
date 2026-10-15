@@ -71,6 +71,7 @@ abstract interface class MasterKidsRepository {
   Future<Result<void>> removeSecondaryAdmin(int kidId, int secondaryUserId);
   Future<Result<void>> blockAll(KidsSecurityActionCommand command);
   Future<Result<void>> unblockAll(KidsSecurityActionCommand command);
+  Future<Result<KidsShieldSecurityStatus>> securityStatus(int kidId);
   Future<Result<void>> resetAttempts(int kidId);
   Future<Result<List<SecurityAttempt>>> attempts(int kidId);
   Future<Result<void>> enableNfc(int kidId, String physicalCardId);
@@ -208,6 +209,9 @@ class MasterKidsRepositoryImpl implements MasterKidsRepository {
   @override
   Future<Result<void>> unblockAll(KidsSecurityActionCommand command) =>
       _guard(() => _remote.unblockAll(command));
+  @override
+  Future<Result<KidsShieldSecurityStatus>> securityStatus(int kidId) =>
+      _guard(() => _remote.securityStatus(kidId));
   @override
   Future<Result<void>> resetAttempts(int kidId) =>
       _guard(() => _remote.resetAttempts(kidId));

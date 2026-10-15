@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../features/vakupli/data/vakupli_repository.dart';
-import '../di/service_locator.dart';
+import '../../features/vakupli/presentation/bloc/vaku_extra_slots_ack_bloc.dart';
 
 /// Modal obligatorio antes de mejorar membresía si hay cupos extra Vaku activos.
 ///
@@ -10,14 +9,16 @@ import '../di/service_locator.dart';
 Future<bool> acknowledgeVakuExtraSlotsBeforeUpgrade(
   BuildContext context,
 ) async {
-  final result = await getIt<VakupliRepository>().myExtraSlots();
+  final bloc = VakuExtraSlotsAckBloc.create()
+    ..add(const VakuExtraSlotsAckLoad());
+  final ready = await bloc.stream.firstWhere((state) => state.ready);
+  await bloc.close();
   if (!context.mounted) return false;
-
-  return result.when(
-    success: (status) async {
-      if (!status.acknowledgeBeforePlanUpgrade) return true;
-      final modal = status.upgradeModal;
-      final confirmed = await showDialog<bool>(
+  if (ready.failed || ready.status == null) return true;
+  final status = ready.status!;
+  if (!status.acknowledgeBeforePlanUpgrade) return true;
+  final modal = status.upgradeModal;
+  final confirmed = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => PopScope(
@@ -38,11 +39,5 @@ Future<bool> acknowledgeVakuExtraSlotsBeforeUpgrade(
           ),
         ),
       );
-      return confirmed == true;
-    },
-    failure: (_) async {
-      // Si falla la consulta, no bloqueamos el upgrade de membresía.
-      return true;
-    },
-  );
+  return confirmed == true;
 }

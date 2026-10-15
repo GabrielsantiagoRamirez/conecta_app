@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../data/models/safety_models.dart';
 import '../../domain/repositories/safety_repository.dart';
+import '../bloc/safety_bloc.dart';
 import 'block_user_confirmation_dialog.dart';
 
 Future<void> showReportSheet(
@@ -23,13 +24,16 @@ Future<void> showReportSheet(
   shape: const RoundedRectangleBorder(
     borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
   ),
-  builder: (sheetContext) => _ReportSheet(
-    targetType: targetType,
-    targetId: targetId,
-    reportedUserId: reportedUserId,
-    subjectLabel: subjectLabel,
-    allowBlockUser: allowBlockUser,
-    onCompleted: onCompleted,
+  builder: (sheetContext) => BlocProvider(
+    create: (_) => SafetyBloc(getIt<SafetyRepository>()),
+    child: _ReportSheet(
+      targetType: targetType,
+      targetId: targetId,
+      reportedUserId: reportedUserId,
+      subjectLabel: subjectLabel,
+      allowBlockUser: allowBlockUser,
+      onCompleted: onCompleted,
+    ),
   ),
 );
 
@@ -57,7 +61,6 @@ class _ReportSheet extends StatefulWidget {
 class _ReportSheetState extends State<_ReportSheet> {
   ReportReason? _selectedReason;
   final _descriptionController = TextEditingController();
-  bool _loading = false;
 
   @override
   void dispose() {
@@ -82,71 +85,39 @@ class _ReportSheetState extends State<_ReportSheet> {
       return;
     }
 
-    setState(() => _loading = true);
-    final repository = getIt<SafetyRepository>();
-
-    final reportResult = await repository.createReport(
-      targetType: widget.targetType,
-      targetId: widget.targetId,
-      reportedUserId: widget.reportedUserId,
-      reason: reason,
-      description: _descriptionController.text.trim().isEmpty
-          ? null
-          : _descriptionController.text.trim(),
-    );
-
-    if (!mounted) return;
-
-    await reportResult.when(
-      success: (_) async {
-        if (alsoBlock && widget.reportedUserId != null) {
-          final blockResult = await repository.blockUser(
-            widget.reportedUserId!,
-          );
-          if (!mounted) return;
-          blockResult.when(
-            success: (_) {
-              widget.onCompleted?.call();
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Reporte enviado y usuario bloqueado.'),
-                ),
-              );
-            },
-            failure: (error) {
-              setState(() => _loading = false);
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(UserErrorMessage.from(error))),
-              );
-            },
-          );
-          return;
-        }
-
-        widget.onCompleted?.call();
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Gracias por ayudarnos a mantener segura la comunidad.',
-            ),
-          ),
-        );
-      },
-      failure: (error) {
-        setState(() => _loading = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
-      },
+    context.read<SafetyBloc>().add(
+      SafetyReport(
+        targetType: widget.targetType,
+        targetId: widget.targetId,
+        reportedUserId: widget.reportedUserId,
+        reason: reason,
+        description: _descriptionController.text.trim().isEmpty
+            ? null
+            : _descriptionController.text.trim(),
+        alsoBlock: alsoBlock,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Padding(
+    return BlocConsumer<SafetyBloc, SafetyState>(
+      listenWhen: (previous, current) => previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        if (state.completed) {
+          widget.onCompleted?.call();
+          Navigator.pop(context);
+        }
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        final loading = state.status == SafetyStatus.submitting;
+        final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.lg,
@@ -168,7 +139,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                 ),
               ),
               IconButton(
-                onPressed: _loading ? null : () => Navigator.pop(context),
+                onPressed: loading ? null : () => Navigator.pop(context),
                 icon: const Icon(Icons.close),
               ),
             ],
@@ -184,7 +155,7 @@ class _ReportSheetState extends State<_ReportSheet> {
               contentPadding: EdgeInsets.zero,
               value: reason,
               groupValue: _selectedReason,
-              onChanged: _loading
+              onChanged: loading
                   ? null
                   : (value) => setState(() => _selectedReason = value),
               title: Text(reason.label, style: const TextStyle(fontSize: 14)),
@@ -203,7 +174,7 @@ class _ReportSheetState extends State<_ReportSheet> {
             ),
           ],
           const SizedBox(height: AppSpacing.md),
-          if (_loading)
+          if (loading)
             const Center(
               child: Padding(
                 padding: EdgeInsets.all(AppSpacing.md),
@@ -232,6 +203,8 @@ class _ReportSheetState extends State<_ReportSheet> {
         ],
       ),
     );
+      },
+    );
   }
 }
 
@@ -247,19 +220,10 @@ Future<void> showBlockUserFlow(
   );
   if (confirmed != true || !context.mounted) return;
 
-  final result = await getIt<SafetyRepository>().blockUser(userId);
-  if (!context.mounted) return;
-
-  result.when(
-    success: (_) {
-      onBlocked?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Usuario bloqueado correctamente.')),
-      );
-    },
-    failure: (error) => ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
+  await _runSafetyAction(
+    context,
+    event: SafetyBlockUser(userId),
+    onCompleted: onBlocked,
   );
 }
 
@@ -290,22 +254,38 @@ Future<void> showBlockContentFlow(
   );
   if (confirmed != true || !context.mounted) return;
 
-  final result = await getIt<SafetyRepository>().blockContent(
-    targetType: targetType,
-    targetId: targetId,
+  await _runSafetyAction(
+    context,
+    event: SafetyBlockContent(targetType: targetType, targetId: targetId),
+    onCompleted: onBlocked,
   );
-  if (!context.mounted) return;
+}
 
-  result.when(
-    success: (_) {
-      onBlocked?.call();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Contenido bloqueado correctamente.')),
-      );
-    },
-    failure: (error) => ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
+Future<void> _runSafetyAction(
+  BuildContext context, {
+  required SafetyEvent event,
+  VoidCallback? onCompleted,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => BlocProvider(
+      create: (_) => SafetyBloc(getIt<SafetyRepository>())..add(event),
+      child: BlocListener<SafetyBloc, SafetyState>(
+        listenWhen: (previous, current) =>
+            previous.noticeSeq != current.noticeSeq,
+        listener: (context, state) {
+          final notice = state.notice;
+          Navigator.pop(dialogContext);
+          if (state.completed) onCompleted?.call();
+          if (notice == null) return;
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(notice)));
+        },
+        child: const Center(child: CircularProgressIndicator()),
+      ),
+    ),
   );
 }
 

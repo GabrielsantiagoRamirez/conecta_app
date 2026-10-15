@@ -4,9 +4,14 @@ class PaymentIntent {
     required this.type,
     required this.status,
     required this.checkoutUrl,
+    this.preferenceId,
     this.amount,
     this.currency,
     this.countryCode,
+    this.publicKey,
+    this.checkoutHost,
+    this.countryFromProfile = false,
+    this.assumedDefaultCountry = false,
     this.membershipPlanId,
     this.receiptUrl,
   });
@@ -15,9 +20,14 @@ class PaymentIntent {
   final String type;
   final String status;
   final String checkoutUrl;
+  final String? preferenceId;
   final double? amount;
   final String? currency;
   final String? countryCode;
+  final String? publicKey;
+  final String? checkoutHost;
+  final bool countryFromProfile;
+  final bool assumedDefaultCountry;
   final String? membershipPlanId;
   final String? receiptUrl;
 

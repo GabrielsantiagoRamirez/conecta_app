@@ -5,8 +5,13 @@ import '../entities/notification_badges.dart';
 abstract interface class NotificationsRepository {
   Future<Result<List<AppNotification>>> notifications({
     String? category,
+    String? inboxGroup,
     String? type,
     bool? isRead,
+  });
+  Future<Result<AppNotification>> notification(
+    String id, {
+    bool markRead = true,
   });
   Future<Result<NotificationBadges>> badges();
   Future<Result<void>> markAsRead(String id);

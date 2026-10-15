@@ -8,13 +8,15 @@ import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/currency_selector.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
+import '../../../../shared/lookup/person_directory_lookup.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
+import '../../../profile/presentation/bloc/profile_snapshot_bloc.dart';
 import '../../domain/entities/payment_request.dart';
 import '../../domain/repositories/wallet_repository.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
-
-enum _PayerLookupMode { ciervoId, atHandle }
+import '../widgets/transfer_directory_actions.dart';
 
 enum _PayWithMethod { digitalCard, physicalCard, pin, atHandle }
 
@@ -49,16 +51,20 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
   String _currency = CountryRegistration.currencyForCountry(
     CountryRegistration.defaultCountryCode(),
   );
-  _PayerLookupMode _lookupMode = _PayerLookupMode.ciervoId;
+  TransferDirectoryAction? _selectedAction = TransferDirectoryAction.search;
+  String? _payerLabel;
   _PayWithMethod _payWith = _PayWithMethod.digitalCard;
+  bool _useProfileCurrency = false;
 
   @override
   void initState() {
     super.initState();
+    _useProfileCurrency =
+        widget.initialCurrency == null || widget.initialCurrency!.isEmpty;
     if (widget.initialPayerCiervoCode != null) {
       _codeController.text = widget.initialPayerCiervoCode!;
       if (widget.initialPayerCiervoCode!.trim().startsWith('@')) {
-        _lookupMode = _PayerLookupMode.atHandle;
+        _selectedAction = TransferDirectoryAction.username;
       }
     }
     if (widget.initialAmount != null) {
@@ -66,28 +72,11 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
     }
     if (widget.initialCurrency != null && widget.initialCurrency!.isNotEmpty) {
       _currency = widget.initialCurrency!;
-    } else {
-      _resolveCurrencyFromProfile();
     }
     if (widget.bookingId != null) {
       _descriptionController.text =
           '¿Me ayudas con esta reserva #${widget.bookingId}?';
     }
-  }
-
-  Future<void> _resolveCurrencyFromProfile() async {
-    final result = await getIt<ProfileRepository>().getMe();
-    if (!mounted) return;
-    result.when(
-      success: (profile) {
-        final country = (profile.countryCode ?? '').trim();
-        if (country.isEmpty) return;
-        setState(() {
-          _currency = CountryRegistration.currencyForCountry(country);
-        });
-      },
-      failure: (_) {},
-    );
   }
 
   @override
@@ -100,188 +89,230 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => WalletCubit(getIt<WalletRepository>()),
-      child: BlocConsumer<WalletCubit, WalletState>(
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(create: (_) => WalletBloc(getIt<WalletRepository>())),
+        BlocProvider(
+          create: (_) {
+            final bloc = ProfileSnapshotBloc(getIt<ProfileRepository>());
+            if (_useProfileCurrency) bloc.add(const ProfileSnapshotLoad());
+            return bloc;
+          },
+        ),
+      ],
+      child: BlocListener<ProfileSnapshotBloc, ProfileSnapshotState>(
+        listenWhen: (previous, current) =>
+            _useProfileCurrency && previous.loaded != current.loaded,
         listener: (context, state) {
-          final message = state.errorMessage ?? state.successMessage;
-          if (message != null) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(message)));
-          }
+          final country = state.countryCode;
+          if (country == null) return;
+          setState(() {
+            _currency = CountryRegistration.currencyForCountry(country);
+          });
         },
-        builder: (context, state) {
-          final canSubmit = _canSubmit(state);
-          return Scaffold(
-            appBar: AppBar(title: const Text('Pinduck')),
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: CiervoCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.payerOptional) ...[
-                      Text(
-                        'Tu tutor recibirá la solicitud en el chat familiar.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                    ] else ...[
-                      Text(
-                        'Quién paga',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        'Usa CIERVO ID (CIERVO-XXXX) o @usuario del cliente.',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      SegmentedButton<_PayerLookupMode>(
-                        segments: const [
-                          ButtonSegment(
-                            value: _PayerLookupMode.ciervoId,
-                            label: Text('CIERVO ID'),
-                            icon: Icon(Icons.badge_outlined),
+        child: BlocConsumer<WalletBloc, WalletState>(
+          listener: (context, state) {
+            final message = state.errorMessage ?? state.successMessage;
+            if (message != null) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(message)));
+            }
+          },
+          builder: (context, state) {
+            final canSubmit = _canSubmit(state);
+            return Scaffold(
+              appBar: AppBar(title: const Text('Pindunk')),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: CiervoCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.payerOptional) ...[
+                        Text(
+                          'Tu tutor recibirá la solicitud en el chat familiar.',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                      ] else ...[
+                        Text(
+                          'Quién paga',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          'Busca por CIERVO ID, @usuario, contactos, favoritos o QR.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TransferDirectoryActions(
+                          selected: _selectedAction,
+                          onSelected: (action) =>
+                              _onDirectoryAction(context, action),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        TextField(
+                          controller: _codeController,
+                          decoration: InputDecoration(
+                            hintText:
+                                _selectedAction ==
+                                    TransferDirectoryAction.username
+                                ? '@usuario'
+                                : 'CIERVO-XXXXXXXX',
+                            prefixIcon: Icon(
+                              _selectedAction ==
+                                      TransferDirectoryAction.username
+                                  ? Icons.alternate_email
+                                  : Icons.badge_outlined,
+                            ),
+                            helperText:
+                                _payerLabel ??
+                                'Identifica a la persona. Verás su nombre y CIERVO ID.',
                           ),
-                          ButtonSegment(
-                            value: _PayerLookupMode.atHandle,
-                            label: Text('@usuario'),
-                            icon: Icon(Icons.alternate_email),
+                          onChanged: (_) => setState(() {}),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        CiervoButton(
+                          label: 'Resolver usuario',
+                          icon: Icons.person_search_outlined,
+                          variant: CiervoButtonVariant.secondary,
+                          onPressed: () => context.read<WalletBloc>().add(
+                            WalletResolveUser(_normalizePayerQuery()),
+                          ),
+                        ),
+                        if (state.resolvedUser != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            'Pagador: ${state.resolvedUser!.displayName}'
+                            '${state.resolvedUser!.ciervoUserCode.isNotEmpty ? ' · ${state.resolvedUser!.ciervoUserCode}' : ''}',
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ],
-                        selected: {_lookupMode},
-                        onSelectionChanged: (value) {
-                          setState(() => _lookupMode = value.first);
-                        },
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'Método de cobro preferido',
+                        style: Theme.of(context).textTheme.titleSmall,
                       ),
-                      const SizedBox(height: AppSpacing.sm),
-                      TextField(
-                        controller: _codeController,
-                        decoration: InputDecoration(
-                          hintText: _lookupMode == _PayerLookupMode.atHandle
-                              ? '@usuario'
-                              : 'CIERVO-XXXXXXXX',
-                          prefixIcon: Icon(
-                            _lookupMode == _PayerLookupMode.atHandle
-                                ? Icons.alternate_email
-                                : Icons.badge_outlined,
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          ChoiceChip(
+                            selected: _payWith == _PayWithMethod.digitalCard,
+                            label: const Text('Tarjeta digital'),
+                            avatar: const Icon(Icons.credit_card, size: 18),
+                            onSelected: (_) => setState(
+                              () => _payWith = _PayWithMethod.digitalCard,
+                            ),
                           ),
+                          ChoiceChip(
+                            selected: _payWith == _PayWithMethod.physicalCard,
+                            label: const Text('Tarjeta física'),
+                            avatar: const Icon(Icons.nfc, size: 18),
+                            onSelected: (_) => setState(
+                              () => _payWith = _PayWithMethod.physicalCard,
+                            ),
+                          ),
+                          ChoiceChip(
+                            selected: _payWith == _PayWithMethod.pin,
+                            label: const Text('PIN'),
+                            avatar: const Icon(Icons.password, size: 18),
+                            onSelected: (_) =>
+                                setState(() => _payWith = _PayWithMethod.pin),
+                          ),
+                          ChoiceChip(
+                            selected: _payWith == _PayWithMethod.atHandle,
+                            label: const Text('@'),
+                            avatar: const Icon(Icons.alternate_email, size: 18),
+                            onSelected: (_) => setState(
+                              () => _payWith = _PayWithMethod.atHandle,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: _amountController,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: 'Monto',
+                          prefixIcon: const Icon(Icons.attach_money),
                           helperText:
-                              'Debajo del CIERVO ID: identifica quién paga.',
+                              'Ejemplo: ${DisplayFormatters.formatMoney(20000, currency: _currency)}',
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
-                      const SizedBox(height: AppSpacing.sm),
+                      const SizedBox(height: AppSpacing.md),
+                      CurrencySelector(
+                        value: _currency,
+                        onChanged: (value) => setState(() => _currency = value),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: _descriptionController,
+                        decoration: const InputDecoration(
+                          hintText: 'Descripción',
+                          prefixIcon: Icon(Icons.notes_outlined),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
                       CiervoButton(
-                        label: 'Resolver usuario',
-                        icon: Icons.person_search_outlined,
-                        variant: CiervoButtonVariant.secondary,
-                        onPressed: () => context
-                            .read<WalletCubit>()
-                            .resolveUser(_normalizePayerQuery()),
+                        label: state.isLoading
+                            ? 'Enviando'
+                            : 'Enviar solicitud',
+                        icon: Icons.outgoing_mail,
+                        state: state.isLoading
+                            ? CiervoButtonState.loading
+                            : CiervoButtonState.normal,
+                        onPressed: canSubmit
+                            ? () => _submit(context, state)
+                            : null,
                       ),
-                      if (state.resolvedUser != null) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          'Pagador: ${state.resolvedUser!.displayName}',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ],
                     ],
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      'Método de cobro preferido',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        ChoiceChip(
-                          selected: _payWith == _PayWithMethod.digitalCard,
-                          label: const Text('Tarjeta digital'),
-                          avatar: const Icon(Icons.credit_card, size: 18),
-                          onSelected: (_) => setState(
-                            () => _payWith = _PayWithMethod.digitalCard,
-                          ),
-                        ),
-                        ChoiceChip(
-                          selected: _payWith == _PayWithMethod.physicalCard,
-                          label: const Text('Tarjeta física'),
-                          avatar: const Icon(Icons.nfc, size: 18),
-                          onSelected: (_) => setState(
-                            () => _payWith = _PayWithMethod.physicalCard,
-                          ),
-                        ),
-                        ChoiceChip(
-                          selected: _payWith == _PayWithMethod.pin,
-                          label: const Text('PIN'),
-                          avatar: const Icon(Icons.password, size: 18),
-                          onSelected: (_) =>
-                              setState(() => _payWith = _PayWithMethod.pin),
-                        ),
-                        ChoiceChip(
-                          selected: _payWith == _PayWithMethod.atHandle,
-                          label: const Text('@'),
-                          avatar: const Icon(Icons.alternate_email, size: 18),
-                          onSelected: (_) => setState(
-                            () => _payWith = _PayWithMethod.atHandle,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: _amountController,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        hintText: 'Monto',
-                        prefixIcon: const Icon(Icons.attach_money),
-                        helperText:
-                            'Ejemplo: ${DisplayFormatters.formatMoney(20000, currency: _currency)}',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    CurrencySelector(
-                      value: _currency,
-                      onChanged: (value) => setState(() => _currency = value),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    TextField(
-                      controller: _descriptionController,
-                      decoration: const InputDecoration(
-                        hintText: 'Descripción',
-                        prefixIcon: Icon(Icons.notes_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    CiervoButton(
-                      label: state.isLoading ? 'Enviando' : 'Enviar solicitud',
-                      icon: Icons.outgoing_mail,
-                      state: state.isLoading
-                          ? CiervoButtonState.loading
-                          : CiervoButtonState.normal,
-                      onPressed: canSubmit
-                          ? () => _submit(context, state)
-                          : null,
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
+  Future<void> _onDirectoryAction(
+    BuildContext context,
+    TransferDirectoryAction action,
+  ) async {
+    setState(() => _selectedAction = action);
+    final outcome = await PersonDirectoryLookup.handle(context, action);
+    if (!mounted || outcome == null) return;
+    if (outcome.focus == PersonDirectoryFocus.username) {
+      if (!_codeController.text.trim().startsWith('@') &&
+          _codeController.text.trim().isEmpty) {
+        _codeController.text = '@';
+        _codeController.selection = const TextSelection.collapsed(offset: 1);
+      }
+      return;
+    }
+    if (outcome.focus == PersonDirectoryFocus.ciervoId) {
+      return;
+    }
+    final person = outcome.person;
+    if (person == null || person.lookup.isEmpty) return;
+    setState(() {
+      _codeController.text = person.lookup;
+      _payerLabel = person.subtitle;
+    });
+    if (!context.mounted) return;
+    context.read<WalletBloc>().add(WalletResolveUser(_normalizePayerQuery()));
+  }
+
   String _normalizePayerQuery() {
     final raw = _codeController.text.trim();
-    if (_lookupMode == _PayerLookupMode.atHandle) {
+    if (_selectedAction == TransferDirectoryAction.username) {
       if (raw.isEmpty) return raw;
       return raw.startsWith('@') ? raw : '@$raw';
     }
@@ -325,16 +356,18 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
     final baseDescription = _descriptionController.text.trim().isEmpty
         ? 'Solicitud de pago'
         : _descriptionController.text.trim();
-    context.read<WalletCubit>().requestMoney(
-      payerUserId: payer?.userId,
-      payerCiervoUserCode: code.isNotEmpty ? code : payer?.ciervoUserCode,
-      amount: amount,
-      description: baseDescription,
-      chatConversationId: widget.chatConversationId,
-      businessId: widget.businessId,
-      bookingId: widget.bookingId,
-      currency: _currency,
-      preferredPaymentMethod: methodApi,
+    context.read<WalletBloc>().add(
+      WalletRequestMoney(
+        payerUserId: payer?.userId,
+        payerCiervoUserCode: code.isNotEmpty ? code : payer?.ciervoUserCode,
+        amount: amount,
+        description: baseDescription,
+        chatConversationId: widget.chatConversationId,
+        businessId: widget.businessId,
+        bookingId: widget.bookingId,
+        currency: _currency,
+        preferredPaymentMethod: methodApi,
+      ),
     );
   }
 }
@@ -377,9 +410,9 @@ class PendingPaymentRequestTile extends StatelessWidget {
               spacing: AppSpacing.sm,
               children: [
                 FilledButton(
-                  onPressed: () => context
-                      .read<WalletCubit>()
-                      .approvePaymentRequest(request.id),
+                  onPressed: () => context.read<WalletBloc>().add(
+                    WalletApprovePaymentRequest(request.id),
+                  ),
                   child: const Text('Aprobar'),
                 ),
                 OutlinedButton(
@@ -420,6 +453,8 @@ class PendingPaymentRequestTile extends StatelessWidget {
       },
     );
     if (reason == null || reason.isEmpty || !context.mounted) return;
-    context.read<WalletCubit>().rejectPaymentRequest(request.id, reason);
+    context.read<WalletBloc>().add(
+      WalletRejectPaymentRequest(request.id, reason),
+    );
   }
 }

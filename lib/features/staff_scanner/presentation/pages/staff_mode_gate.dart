@@ -2,60 +2,57 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../shared/widgets/ciervo_bottom_nav_scaffold.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../auth/domain/repositories/auth_repository.dart';
 import '../../../experience/presentation/pages/experience_mode_page.dart';
 import '../../data/staff_scanner_repository.dart';
-import '../../domain/entities/staff_scanner_models.dart';
+import '../bloc/staff_scanner_bloc.dart';
 import 'staff_scanner_home_page.dart';
 
-class StaffModeGate extends StatefulWidget {
+class StaffModeGate extends StatelessWidget {
   const StaffModeGate({super.key});
 
   @override
-  State<StaffModeGate> createState() => _StaffModeGateState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => StaffScannerBloc(
+        getIt<StaffScannerRepository>(),
+        getIt<AuthRepository>(),
+      )..add(const StaffScannerPermissionsStarted()),
+      child: const _StaffModeGateView(),
+    );
+  }
 }
 
-class _StaffModeGateState extends State<StaffModeGate> {
-  late Future<StaffPermissions?> _permissions;
+class _StaffModeGateView extends StatelessWidget {
+  const _StaffModeGateView();
 
   @override
-  void initState() {
-    super.initState();
-    _permissions = _load();
+  Widget build(BuildContext context) {
+    final state = context.watch<StaffScannerBloc>().state;
+    if (state.permissions == null &&
+        (state.status == StaffScannerStatus.initial ||
+            state.status == StaffScannerStatus.loading)) {
+      return const Scaffold(
+        body: CiervoBrandLoader(message: 'Validando permisos del personal'),
+      );
+    }
+
+    final permissions = state.permissions;
+    if (permissions == null || !permissions.isStaff) {
+      if (!context.watch<ExperienceModeBloc>().state.hasSelection) {
+        return const ExperienceModePage();
+      }
+      return const CiervoBottomNavScaffold();
+    }
+    if (!permissions.canScan) {
+      return const _StaffBlockedPage();
+    }
+    return StaffScannerHomePage(permissions: permissions);
   }
-
-  Future<StaffPermissions?> _load() async {
-    final result = await getIt<StaffScannerRepository>().permissions();
-    return result.when(success: (value) => value, failure: (_) => null);
-  }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<StaffPermissions?>(
-    future: _permissions,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const Scaffold(
-          body: CiervoBrandLoader(message: 'Validando permisos del personal'),
-        );
-      }
-
-      final permissions = snapshot.data;
-      if (permissions == null || !permissions.isStaff) {
-        if (!context.watch<ExperienceModeCubit>().state.hasSelection) {
-          return const ExperienceModePage();
-        }
-        return const CiervoBottomNavScaffold();
-      }
-      if (!permissions.canScan) {
-        return const _StaffBlockedPage();
-      }
-      return StaffScannerHomePage(permissions: permissions);
-    },
-  );
 }
 
 class _StaffBlockedPage extends StatelessWidget {
@@ -68,7 +65,9 @@ class _StaffBlockedPage extends StatelessWidget {
       actions: [
         IconButton(
           tooltip: 'Cerrar sesion',
-          onPressed: () => getIt<AuthRepository>().logout(),
+          onPressed: () => context.read<StaffScannerBloc>().add(
+            const StaffScannerLogout(),
+          ),
           icon: const Icon(Icons.logout),
         ),
       ],

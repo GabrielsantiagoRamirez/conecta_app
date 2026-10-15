@@ -11,6 +11,11 @@ import '../dtos/register_request_dto.dart';
 abstract interface class AuthRemoteDataSource {
   Future<AuthSessionDto> login(LoginRequestDto request);
 
+  Future<GoogleContinueResult> firebaseGoogle({
+    required String firebaseIdToken,
+    String? countryCode,
+  });
+
   Future<void> register(RegisterRequestDto request);
 
   Future<void> logout(String refreshToken);
@@ -144,6 +149,34 @@ class DioAuthRemoteDataSource implements AuthRemoteDataSource {
       options: Options(extra: const {'skipAuth': true}),
     );
     return FirebaseCheckUserResult.fromJson(unwrapApiMap(response.data));
+  }
+
+  @override
+  Future<GoogleContinueResult> firebaseGoogle({
+    required String firebaseIdToken,
+    String? countryCode,
+  }) async {
+    try {
+      final response = await _client.dio.post<dynamic>(
+        '/api/auth/firebase/google',
+        data: {
+          'firebaseIdToken': firebaseIdToken,
+          'countryCode': countryCode,
+        },
+        options: Options(extra: const {'skipAuth': true}),
+      );
+      final data = response.data;
+      if (data is Map) {
+        return GoogleContinueResult.fromEnvelope(Map<String, dynamic>.from(data));
+      }
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      if (data is Map) {
+        return GoogleContinueResult.fromEnvelope(Map<String, dynamic>.from(data));
+      }
+      rethrow;
+    }
+    throw const FormatException('Respuesta de Google vacía.');
   }
 
   @override

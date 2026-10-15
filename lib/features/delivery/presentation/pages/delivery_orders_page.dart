@@ -1,59 +1,55 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../domain/entities/delivery_models.dart';
 import '../../domain/repositories/delivery_repository.dart';
+import '../bloc/courier_delivery_bloc.dart';
 import 'delivery_order_detail_page.dart';
 
-class DeliveryOrdersPage extends StatefulWidget {
+class DeliveryOrdersPage extends StatelessWidget {
   const DeliveryOrdersPage({super.key});
+
   @override
-  State<DeliveryOrdersPage> createState() => _DeliveryOrdersPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => CourierDeliveryBloc(
+      getIt<DeliveryRepository>(),
+      locationService: getIt<LocationService>(),
+    )..add(CourierOrdersStarted()),
+    child: const _DeliveryOrdersView(),
+  );
 }
 
-class _DeliveryOrdersPageState extends State<DeliveryOrdersPage> {
-  List<DeliveryOrder> _orders = const [];
-  bool _loading = true;
-  String? _error;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final result = await getIt<DeliveryRepository>().orders();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        _orders = items;
-        _loading = false;
-      }),
-      failure: (e) => setState(() {
-        _error = UserErrorMessage.from(e);
-        _loading = false;
-      }),
-    );
-  }
+class _DeliveryOrdersView extends StatelessWidget {
+  const _DeliveryOrdersView();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Mis pedidos de entregas')),
-    body: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : RefreshIndicator(
-            onRefresh: _load,
-            child: _orders.isEmpty
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Mis pedidos de entregas')),
+      body: BlocBuilder<CourierDeliveryBloc, CourierDeliveryState>(
+        builder: (context, state) {
+          if (state.showSpinner) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return RefreshIndicator(
+            onRefresh: () {
+              final completer = Completer<void>();
+              context.read<CourierDeliveryBloc>().add(
+                CourierOrdersStarted(completer: completer),
+              );
+              return completer.future;
+            },
+            child: state.orders.isEmpty
                 ? ListView(
                     padding: const EdgeInsets.all(AppSpacing.lg),
                     children: [
-                      if (_error != null) Text(_error!),
+                      if (state.errorMessage != null) Text(state.errorMessage!),
                       const CiervoEmptyState(
                         title: 'Sin pedidos asignados',
                         description: 'Los pedidos disponibles apareceran aqui.',
@@ -63,10 +59,10 @@ class _DeliveryOrdersPageState extends State<DeliveryOrdersPage> {
                   )
                 : ListView.separated(
                     padding: const EdgeInsets.all(AppSpacing.sm),
-                    itemCount: _orders.length,
+                    itemCount: state.orders.length,
                     separatorBuilder: (_, _) => const Divider(),
                     itemBuilder: (context, index) {
-                      final order = _orders[index];
+                      final order = state.orders[index];
                       return ListTile(
                         leading: const CircleAvatar(
                           child: Icon(Icons.delivery_dining),
@@ -86,11 +82,17 @@ class _DeliveryOrdersPageState extends State<DeliveryOrdersPage> {
                                   DeliveryOrderDetailPage(orderId: order.id),
                             ),
                           );
-                          _load();
+                          if (!context.mounted) return;
+                          context.read<CourierDeliveryBloc>().add(
+                            CourierOrdersStarted(),
+                          );
                         },
                       );
                     },
                   ),
-          ),
-  );
+          );
+        },
+      ),
+    );
+  }
 }

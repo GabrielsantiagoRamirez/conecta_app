@@ -1,0 +1,1230 @@
+ "CIERVO Kids - Flujo Integral de Solicitud y Autorización de Pagos, Versión Empresarial 2.0", la mejor forma de llevarlo a Flutter es convertirlo en un motor de solicitudes de pago controlado por CIERVO Shield, donde el menor nunca ejecuta directamente el pago: solicita ? Shield valida ? tutor autoriza ? se genera autorización temporal ? comercio valida ? pago ? auditoría.
+1. Arquitectura general
+La aplicación debería dividirse en cuatro experiencias:
+                    CIERVO KIDS
+                         ¦
+        +----------------+----------------+
+        ¦                ¦                ¦
+        ?                ?                ?
+      KIDS             MASTER          COMERCIO
+   Solicita pago    Autoriza pago    Cobra/valida
+        ¦                ¦                ¦
+        +----------------+----------------+
+                         ?
+                   CIERVO BACKEND
+                         ¦
+              +---------------------+
+              ?                     ?
+        CIERVO SHIELD          PAYMENT ENGINE
+              ¦                     ¦
+              ?                     ?
+       MOTOR DE REGLAS           LEDGER
+              ¦                     ¦
+              +---------------------+
+                         ?
+                   AUDITORÍA
+El documento define tres roles principales:
+Administrador Master
+Controla:
+? cuentas Kids
+? tarjetas NFC
+? pulseras NFC
+? credenciales NFC
+? límites diarios/mensuales
+? horarios
+? categorías
+? geocercas
+? comercios favoritos
+? administradores secundarios
+? desbloqueos
+? auditoría.
+Administrador secundario
+Puede:
+? ver movimientos
+? aprobar pagos si el Master lo permite
+? chatear con el menor
+Pero no puede:
+? cambiar reglas
+? desbloquear
+? modificar restricciones.
+Kids
+Puede:
+? solicitar pagos
+? escanear QR
+? introducir ID comercio
+? buscar comercio
+? compartir solicitudes
+? chatear
+? consultar saldo autorizado
+? consultar historial.
+No puede:
+? pagar directamente
+? cambiar límites
+? agregar comercios
+? desbloquear cuentas.
+
+2. Estructura Flutter recomendada
+Yo organizaría el proyecto así:
+lib/
+¦
++-- app/
+¦   +-- app.dart
+¦   +-- router.dart
+¦   +-- dependencies.dart
+¦
++-- core/
+¦   +-- network/
+¦   +-- storage/
+¦   +-- security/
+¦   +-- errors/
+¦   +-- constants/
+¦   +-- utils/
+¦
++-- features/
+¦
+¦   +-- authentication/
+¦   ¦
+¦   +-- kids/
+¦   ¦   +-- home/
+¦   ¦   +-- payment_request/
+¦   ¦   +-- qr_scanner/
+¦   ¦   +-- merchant_search/
+¦   ¦   +-- merchant_id/
+¦   ¦   +-- chat/
+¦   ¦   +-- balance/
+¦   ¦   +-- history/
+¦   ¦
+¦   +-- master/
+¦   ¦   +-- dashboard/
+¦   ¦   +-- children/
+¦   ¦   +-- approvals/
+¦   ¦   +-- rules/
+¦   ¦   +-- limits/
+¦   ¦   +-- schedules/
+¦   ¦   +-- categories/
+¦   ¦   +-- geofences/
+¦   ¦   +-- nfc/
+¦   ¦   +-- administrators/
+¦   ¦   +-- security/
+¦   ¦   +-- audit/
+¦   ¦
+¦   +-- merchant/
+¦   ¦   +-- payment_requests/
+¦   ¦   +-- qr/
+¦   ¦   +-- token_validation/
+¦   ¦   +-- payments/
+¦   ¦
+¦   +-- shield/
+¦       +-- validation/
+¦       +-- risk/
+¦       +-- blocking/
+¦       +-- rules/
+¦
++-- shared/
+    +-- widgets/
+    +-- models/
+    +-- components/
+La idea fundamental es que Kids, Master y Comercio no tengan cada uno su propio sistema de seguridad. Todos pasan por CIERVO Shield.
+
+3. Flujo completo de inicio
+APP
+ ?
+Splash
+ ?
+¿Sesión activa?
+ ¦
+ +-- NO
+ ¦    ?
+ ¦  Login
+ ¦
+ +-- SÍ
+      ?
+Identificar rol
+      ¦
+      +-- KIDS
+      ¦     ?
+      ¦   Kids Home
+      ¦
+      +-- MASTER
+      ¦     ?
+      ¦   Master Dashboard
+      ¦
+      +-- COMERCIO
+            ?
+          Commerce Dashboard
+
+4. Kids Home
+La pantalla principal debe ser extremadamente simple:
++-----------------------------+
+¦ CIERVO KIDS                 ¦
+¦                             ¦
+¦ Saldo autorizado            ¦
+¦ $50.000                     ¦
+¦                             ¦
+¦ +-------------------------+ ¦
+¦ ¦   SOLICITAR PAGO        ¦ ¦
+¦ +-------------------------+ ¦
+¦                             ¦
+¦ QR                          ¦
+¦ Buscar comercio             ¦
+¦ ID Comercio                 ¦
+¦ Chat                        ¦
+¦                             ¦
+¦ Historial                   ¦
++-----------------------------+
+El menor solamente solicita. La aplicación debe bloquear cualquier intento de convertir esa pantalla en un pago directo.
+
+5. Inicio de solicitud de pago
+Al presionar:
+SOLICITAR PAGO
+Flutter muestra:
+Selecciona cómo identificar el comercio
+
+1. Escanear QR
+2. Escribir ID Comercio
+3. Buscar comercio
+4. Compartir por Chat
+Esto reproduce exactamente las cuatro vías definidas en el documento.
+
+6. Opción QR
+Flujo:
+Kids
+ ?
+Scanner QR
+ ?
+Leer QR
+ ?
+Obtener merchantId
+ ?
+Backend
+ ?
+Buscar comercio
+ ?
+CIERVO Shield
+El QR no debería ser la autorización del pago.
+Debe solamente identificar el comercio.
+QR
+ ?
+merchantId
+ ?
+MerchantService
+ ?
+Shield
+
+7. Opción ID Comercio
+Ejemplo:
+CAF-45892
+Flujo:
+Usuario escribe ID
+ ?
+Flutter valida formato
+ ?
+API /merchant/{id}
+ ?
+Obtiene comercio
+ ?
+CIERVO Shield
+El documento contempla expresamente la identificación mediante ID de comercio.
+
+8. Buscar comercio
+Buscar comercio
+ ?
+"McDonald's"
+ ?
+API
+ ?
+Resultados
+ ?
+Seleccionar
+ ?
+Obtener merchantId
+ ?
+CIERVO Shield
+Ejemplos contemplados:
+McDonald's
+Starbucks
+Librería
+Farmacia
+
+9. Validación CIERVO Shield
+Esta es la parte más importante de toda la aplicación.
+Una vez identificado el comercio:
+merchantId
+     ?
+CIERVO Shield
+     ?
++----------------------------+
+¦ Comercio afiliado          ¦
+¦ Comercio activo            ¦
+¦ Categoría                  ¦
+¦ Edad                       ¦
+¦ Horario                    ¦
+¦ Geolocalización             ¦
+¦ Estado comercio             ¦
+¦ Reserva admisión            ¦
+¦ Límite diario              ¦
+¦ Límite mensual             ¦
+¦ Saldo                       ¦
+¦ Estado cuenta Kids         ¦
++----------------------------+
+El documento especifica estas validaciones como obligatorias o configurables.
+
+10. Motor de reglas
+El backend debe devolver un resultado estructurado.
+Ejemplo:
+{
+  "authorized": true,
+  "merchantId": "CAF-45892",
+  "merchantActive": true,
+  "ageAllowed": true,
+  "scheduleAllowed": true,
+  "categoryAllowed": true,
+  "geoAllowed": true,
+  "dailyLimitAvailable": true,
+  "monthlyLimitAvailable": true,
+  "balanceAvailable": true,
+  "kidsAccountActive": true,
+  "admissionReservation": false
+}
+Flutter no debe calcular estas reglas por sí mismo.
+Flutter solamente presenta el resultado.
+
+11. Ejemplo de comercio prohibido por edad
+Niño
+12 años
+
+       ?
+
+Discoteca
+
+       ?
+
+Edad mínima
+18 años
+
+       ?
+
+CIERVO Shield
+
+       ?
+
+NO AUTORIZADO
+La pantalla debe mostrar:
+? ESTABLECIMIENTO NO AUTORIZADO
+
+Motivo:
+Edad no permitida
+
+[Solicitar Pago] DESHABILITADO
+[Compartir Chat] DESHABILITADO
+[Pagar] DESHABILITADO
+El documento define este comportamiento.
+
+12. Categorías bloqueadas
+El Master puede configurar categorías:
+Alcohol
+Casinos
+Tabaco
+Adultos
+Si el comercio pertenece a una categoría bloqueada:
+Merchant
+ ?
+Category Engine
+ ?
+BLOCKED
+ ?
+Solicitud cancelada
+
+13. Horarios
+Ejemplo:
+Permitido:
+08:00 ? 22:00
+
+Hora actual:
+23:45
+Resultado:
+NO AUTORIZADO
+El horario debe evaluarse en backend, utilizando la zona horaria configurada para la operación. El documento establece que fuera del horario permitido se rechaza la solicitud.
+
+14. Geolocalización
+El Master configura:
+Casa
+Colegio
+Ciudad
+El sistema compara:
+GPS del dispositivo
+        ?
+Ubicación comercio
+        ?
+GeoFence Engine
+Resultado:
+DENTRO
+o:
+FUERA
+El documento permite que la salida de geolocalización sea advertencia o bloqueo dependiendo de la configuración.
+
+15. Comercio autorizado
+Si pasa Shield:
++------------------------------+
+¦ ?? Comercio                  ¦
+¦                              ¦
+¦ Logo                         ¦
+¦ Nombre                       ¦
+¦ Dirección                    ¦
+¦ Teléfono                     ¦
+¦ Calificación                 ¦
+¦                              ¦
+¦ Monto: $18.900               ¦
+¦                              ¦
+¦ Motivo: Almuerzo             ¦
+¦                              ¦
+¦ [ SOLICITAR PAGO ]           ¦
+¦                              ¦
+¦ [ COMPARTIR POR CHAT ]       ¦
++------------------------------+
+El documento especifica mostrar logo, nombre, dirección, teléfono, calificación, monto y motivo.
+
+16. El menor introduce el monto
+Monto
+$18.900
+
+Motivo
+Almuerzo
+Flutter debe validar:
+monto > 0
+Pero el límite real debe validarse nuevamente en backend.
+Nunca confiar únicamente en:
+if (amount <= dailyLimit)
+porque un usuario podría modificar la aplicación.
+La validación definitiva debe ser servidor ? Shield.
+
+17. Reserva de admisión
+Este punto requiere una pantalla especial.
+Si el comercio tiene:
+admissionReservation = true
+mostrar:
+? IMPORTANTE
+
+Este establecimiento aplica
+Reserva de Admisión.
+
+El pago NO garantiza
+el ingreso.
+
+[ ] He leído que el comercio
+    posee Reserva de Admisión.
+
+[ CONTINUAR ]
+El botón CONTINUAR permanece deshabilitado hasta marcar el checkbox.
+
+18. Envío de solicitud al Master
+Una vez que todo está correcto:
+Kids
+ ?
+CreatePaymentRequest
+ ?
+CIERVO Shield
+ ?
+Guardar solicitud
+ ?
+Notificar Master
+ ?
+Esperar decisión
+Estado:
+PENDING_PARENT_APPROVAL
+
+19. Dashboard del Master
+El padre recibe:
+?? NUEVA SOLICITUD
+
+Lucas solicita:
+
+$25.000
+
+Librería Nacional
+
+Motivo:
+Útiles escolares
+
+Ubicación:
+...
+
+[ APROBAR ]
+[ RECHAZAR ]
+
+[ VER COMERCIO ]
+[ VER UBICACIÓN ]
+[ CHAT ]
+El documento especifica esta estructura de solicitud.
+
+20. Si el Master rechaza
+Master
+ ?
+RECHAZAR
+ ?
+Backend
+ ?
+Solicitud = REJECTED
+ ?
+Notificar Kids
+ ?
+Historial
+ ?
+Auditoría
+Kids:
+? Solicitud rechazada
+
+Motivo:
+No autorizada por el administrador.
+
+21. Si el Master aprueba
+Este es el momento crítico.
+MASTER
+ ?
+APROBAR
+ ?
+Backend
+ ?
+Revalidar Shield
+ ?
+Revalidar límite
+ ?
+Revalidar saldo
+ ?
+Revalidar cuenta
+ ?
+Generar autorización temporal
+No debería bastar con la validación que se hizo cuando el menor creó la solicitud.
+Debe volver a validarse antes de generar el permiso de pago.
+
+22. Generación de autorización
+El documento especifica que, después de aprobar, el backend genera:
+TOKEN ÚNICO
+PIN
+QR DINÁMICO
+VIGENCIA 3 MINUTOS
+Conceptualmente:
+{
+  "authorizationId": "AUTH-...",
+  "operationId": "PAY-...",
+  "merchantId": "CAF-45892",
+  "kidsId": "KID-...",
+  "amount": 25000,
+  "token": "...",
+  "pin": "...",
+  "expiresAt": "...",
+  "status": "ACTIVE"
+}
+
+23. QR dinámico
+El QR debería contener un identificador/token temporal, no los datos sensibles del pago.
+Conceptualmente:
+QR
+ ?
+authorizationToken
+ ?
+Backend
+ ?
+authorizationId
+El comercio consulta al backend.
+
+24. Flujo del comercio
+El comercio recibe la autorización:
+COMERCIO
+ ?
+Escanear QR
+ ?
+Enviar token
+ ?
+Backend
+ ?
+Validar token
+ ?
+Validar PIN
+ ?
+Validar comercio
+ ?
+Validar monto
+ ?
+Validar expiración
+ ?
+Autorizar
+ ?
+Pago
+El documento define específicamente que el comercio escanea QR, valida Token, valida PIN y autoriza.
+
+25. Validación del token
+El backend debe comprobar como mínimo:
+authorizationId existe
+AND
+status == ACTIVE
+AND
+token válido
+AND
+PIN válido
+AND
+merchantId coincide
+AND
+kidsId coincide
+AND
+amount <= authorizedAmount
+AND
+now < expiresAt
+AND
+no utilizado
+Si cualquiera falla:
+PAYMENT_REJECTED
+
+26. Token de un solo uso
+Después del pago:
+ACTIVE
+ ?
+USED
+Nunca:
+ACTIVE
+ ?
+ACTIVE
+El mismo QR/PIN no debe poder utilizarse nuevamente.
+
+27. Expiración
+El documento establece:
+Vigencia = 3 minutos
+Por tanto:
+ACTIVE
+   ¦
+   +-- Pago ? USED
+   ¦
+   +-- 3 minutos ? EXPIRED
+Si expira:
+? Autorización expirada
+
+Solicite una nueva autorización.
+
+28. Confirmación del pago
+Una vez exitoso:
+PAYMENT_CONFIRMED
+       ¦
+       +-- Kids
+       ¦
+       +-- Master
+       ¦
+       +-- Comercio
+Mensajes:
+KIDS:
+Pago aprobado
+
+MASTER:
+Pago realizado
+
+COMERCIO:
+Pago recibido
+El documento establece las tres confirmaciones.
+
+29. Historial
+Cada operación debe crear un registro de auditoría.
+PaymentHistory
+Campos definidos por el documento:
+fecha
+hora
+comercio
+categoría
+monto
+tutor que aprobó
+método
+ubicación GPS
+ID comercio
+QR utilizado
+PIN utilizado
+estado
+intentos fallidos
+reserva de admisión
+chat relacionado
+tiempo de aprobación
+
+30. CIERVO Shield: contador de seguridad
+Este mecanismo debe ser global para la cuenta Kids.
+El documento establece:
+Primer intento ? 1 / 3
+Segundo ? 2 / 3
+Tercero ? 3 / 3
+y posteriormente:
+CIERVO Shield
+ ?
+LOCK_SECURITY
+
+31. Qué ocurre al llegar a 3 intentos
+Se bloquea:
+Cuenta Kids
+Tarjeta NFC
+Pulsera
+QR
+Credencial
+Wallet
+Estado:
+LOCK_SECURITY
+
+32. Notificación al Master
+Debe llegar inmediatamente:
+? CIERVO Shield
+
+Su hijo intentó operar
+3 veces
+
+en un comercio restringido.
+
+Las cuentas fueron bloqueadas.
+
+[Ver comercio]
+[Ver ubicación]
+[Llamar]
+[Abrir chat]
+[Desbloquear]
+Esto está definido directamente en el documento.
+
+33. Desbloqueo
+Solo:
+MASTER
+puede desbloquear.
+Flujo:
+Master
+ ?
+Seguridad
+ ?
+Cuenta bloqueada
+ ?
+Ver motivo
+ ?
+Ver auditoría
+ ?
+DESBLOQUEAR
+ ?
+Confirmación Master
+ ?
+Backend
+ ?
+Shield
+ ?
+UNLOCK
+El administrador secundario no puede realizar este proceso.
+
+34. Máquina de estados principal
+Esta sería la máquina de estados que entregaría al desarrollador:
+                    CREATED
+                       ¦
+                       ?
+              SHIELD_VALIDATION
+                       ¦
+              +-----------------+
+              ¦                 ¦
+              ?                 ?
+          REJECTED           APPROVED
+              ¦                 ¦
+              ?                 ?
+             END        PARENT_APPROVAL
+                                ¦
+                     +---------------------+
+                     ¦                     ¦
+                     ?                     ?
+                  REJECTED              APPROVED
+                                           ¦
+                                           ?
+                                   AUTHORIZATION_CREATED
+                                           ¦
+                                           ?
+                                      QR_ACTIVE
+                                           ¦
+                              +-------------------------+
+                              ¦                         ¦
+                              ?                         ?
+                          PAYMENT                  EXPIRED
+                              ¦
+                              ?
+                       PAYMENT_CONFIRMED
+                              ¦
+                              ?
+                     HISTORY + AUDIT
+
+35. Estado de la autorización
+Separaría solicitud de autorización.
+Solicitud
+CREATED
+PENDING_SHIELD
+SHIELD_REJECTED
+PENDING_PARENT
+PARENT_REJECTED
+PARENT_APPROVED
+Autorización
+CREATED
+ACTIVE
+USED
+EXPIRED
+REVOKED
+Pago
+PENDING
+PROCESSING
+COMPLETED
+FAILED
+CANCELLED
+Esto evita mezclar tres conceptos diferentes.
+
+36. Modelo Flutter
+Ejemplo conceptual:
+class KidsPaymentRequest {
+  final String requestId;
+  final String kidsId;
+  final String merchantId;
+  final double amount;
+  final String reason;
+
+  final ShieldResult shield;
+  final PaymentRequestStatus status;
+
+  final DateTime createdAt;
+}
+Shield:
+class ShieldResult {
+  final bool merchantActive;
+  final bool affiliated;
+  final bool ageAllowed;
+  final bool scheduleAllowed;
+  final bool categoryAllowed;
+  final bool geoAllowed;
+  final bool dailyLimitAllowed;
+  final bool monthlyLimitAllowed;
+  final bool balanceAllowed;
+  final bool kidsAccountActive;
+  final bool admissionReservation;
+}
+
+37. Flujo Flutter de pantalla
+Para PaymentRequestPage:
+init
+ ?
+seleccionar método
+ ?
+merchant encontrado
+ ?
+loading Shield
+ ?
+ShieldResult
+ ¦
+ +-- rejected
+ ¦      ?
+ ¦   BlockedMerchantPage
+ ¦
+ +-- approved
+        ?
+   MerchantDetailPage
+        ?
+   AmountPage
+        ?
+   AdmissionPage?
+        ?
+   ConfirmationPage
+        ?
+   SubmitRequest
+        ?
+   WaitingApprovalPage
+
+38. Estado de Waiting Approval
+Mientras espera al padre:
++----------------------------+
+¦ SOLICITUD ENVIADA          ¦
+¦                            ¦
+¦ Comercio                   ¦
+¦ Librería Nacional          ¦
+¦                            ¦
+¦ Monto                      ¦
+¦ $25.000                    ¦
+¦                            ¦
+¦ Esperando autorización     ¦
+¦ de tu administrador        ¦
+¦                            ¦
+¦       ?                   ¦
++----------------------------+
+Backend puede enviar:
+PUSH
+WEBSOCKET
+CHAT EVENT
+Cuando llega respuesta:
+APP
+ ?
+EVENT
+ ?
+Actualizar estado
+ ?
+UI
+
+39. Master Dashboard
+La estructura:
+MASTER
+¦
++-- Resumen
++-- Solicitudes pendientes
++-- Hijos
++-- Límites
++-- Horarios
++-- Categorías
++-- Geocercas
++-- Comercios favoritos
++-- NFC
++-- Administradores
++-- Seguridad
++-- Auditoría
+
+40. Configuración de reglas
+Cada regla debería estar almacenada independientemente:
+DailyLimit
+MonthlyLimit
+AllowedCategories
+BlockedCategories
+AllowedHours
+AllowedLocations
+FavoriteMerchants
+AgeRules
+RiskRules
+No colocar estas reglas directamente dentro de Flutter.
+Flutter:
+GET /kids/{id}/rules
+Backend:
+Rule Engine
+
+41. CIERVO Shield antes de cualquier solicitud
+El documento establece que antes de cualquier solicitud se deben evaluar las condiciones.
+Por eso el flujo correcto es:
+KIDS
+ ?
+Solicitud
+ ?
+Shield
+ ?
+¿Cuenta activa?
+ ?
+¿Comercio activo?
+ ?
+¿Afiliación?
+ ?
+¿Edad?
+ ?
+¿Horario?
+ ?
+¿Categoría?
+ ?
+¿Geolocalización?
+ ?
+¿Límite diario?
+ ?
+¿Límite mensual?
+ ?
+¿Saldo?
+ ?
+¿Reserva admisión?
+ ?
+PARENT
+
+42. Pero hay una segunda validación
+Al aprobar el padre:
+MASTER APPROVE
+       ?
+RE-SHIELD
+       ?
+REVALIDAR TODO
+       ?
+GENERAR TOKEN
+Esto es importante para impedir que una autorización permanezca válida si, por ejemplo:
+se excedió el límite
+la cuenta fue bloqueada
+el comercio fue suspendido
+cambió la categoría
+expiró el horario
+
+43. API conceptual que necesita Flutter
+Para este flujo, el equipo debería tener al menos estos grupos de endpoints:
+AUTH
+POST   /auth/login
+POST   /auth/refresh
+POST   /auth/logout
+KIDS
+GET    /kids/{kidId}
+GET    /kids/{kidId}/balance
+GET    /kids/{kidId}/rules
+GET    /kids/{kidId}/history
+MERCHANT
+GET    /merchants/{merchantId}
+GET    /merchants/search
+POST   /merchants/resolve-qr
+SHIELD
+POST   /shield/validate-payment-request
+POST   /shield/validate-authorization
+POST   /shield/unlock
+GET    /shield/security-status
+PAYMENT REQUEST
+POST   /kids/payment-requests
+GET    /kids/payment-requests/{id}
+POST   /kids/payment-requests/{id}/cancel
+MASTER
+GET    /master/payment-requests
+POST   /master/payment-requests/{id}/approve
+POST   /master/payment-requests/{id}/reject
+AUTHORIZATION
+POST   /payment-authorizations
+GET    /payment-authorizations/{id}
+POST   /payment-authorizations/{id}/revoke
+MERCHANT PAYMENT
+POST   /merchant/payment/validate-token
+POST   /merchant/payment/validate-pin
+POST   /merchant/payment/confirm
+HISTORY
+GET    /history
+GET    /history/{transactionId}
+AUDIT
+GET    /audit/kids/{kidId}
+
+44. Flujo API completo
+Cuando el niño solicita:
+POST /kids/payment-requests
+        ?
+Backend
+        ?
+Shield
+        ?
+Merchant
+        ?
+Rules
+        ?
+Limits
+        ?
+Balance
+        ?
+CREATE REQUEST
+        ?
+PENDING_PARENT
+        ?
+Push Master
+Cuando el padre aprueba:
+POST /master/payment-requests/{id}/approve
+        ?
+Shield
+        ?
+Rules
+        ?
+Limits
+        ?
+Balance
+        ?
+CREATE AUTHORIZATION
+        ?
+TOKEN
+PIN
+QR
+EXPIRATION
+        ?
+Kids + Merchant
+Cuando el comercio cobra:
+POST /merchant/payment/validate-token
+        ?
+Token
+        ?
+PIN
+        ?
+Merchant
+        ?
+Amount
+        ?
+Expiration
+        ?
+Authorization
+        ?
+Payment
+        ?
+Ledger
+        ?
+COMPLETED
+
+45. Qué debe ocurrir si algo falla
+Comercio inválido
+SHIELD_REJECTED
+Padre rechaza
+PARENT_REJECTED
+QR expirado
+AUTHORIZATION_EXPIRED
+PIN incorrecto
+INVALID_PIN
+Token incorrecto
+INVALID_TOKEN
+Cuenta bloqueada
+LOCK_SECURITY
+Límite excedido
+LIMIT_EXCEEDED
+Saldo insuficiente
+INSUFFICIENT_BALANCE
+Comercio suspendido
+MERCHANT_SUSPENDED
+Cada error debe tener:
+errorCode
+message
+displayMessage
+retryAllowed
+securityImpact
+
+46. Flujo maestro definitivo para Flutter
+Este es el flujo que pondría como diagrama oficial para el equipo de desarrollo:
+                    +--------------+
+                    ¦   KIDS APP   ¦
+                    +--------------+
+                           ¦
+                           ?
+                  SOLICITAR PAGO
+                           ¦
+                           ?
+              +----------------------+
+              ¦ IDENTIFICAR COMERCIO ¦
+              +----------------------+
+                         ¦
+             +-----------+------------+
+             ?           ?            ?
+            QR          ID          SEARCH
+             ¦           ¦            ¦
+             +-----------+------------+
+                         ?
+                  MERCHANT SERVICE
+                         ¦
+                         ?
+                  CIERVO SHIELD
+                         ¦
+       +-----------------+------------------+
+       ¦                 ¦                  ¦
+       ?                 ?                  ?
+    DENIED             WARNING            ALLOWED
+       ¦                 ¦                  ¦
+       ?                 ?                  ?
+    BLOCK             CONFIRM           MONTO
+                                          ¦
+                                          ?
+                                      MOTIVO
+                                          ¦
+                                          ?
+                                  RESERVA ADMISIÓN?
+                                      ¦       ¦
+                                     NO      SÍ
+                                      ¦       ¦
+                                      ¦       ?
+                                      ¦   CHECKBOX
+                                      ¦       ¦
+                                      +-------+
+                                          ?
+                                  ENVIAR SOLICITUD
+                                          ¦
+                                          ?
+                                  MASTER DASHBOARD
+                                          ¦
+                              +-----------------------+
+                              ?                       ?
+                           RECHAZA                 APRUEBA
+                              ¦                       ¦
+                              ?                       ?
+                            FIN                 RE-SHIELD
+                                                      ¦
+                                                      ?
+                                             GENERAR AUTORIZACIÓN
+                                                      ¦
+                                             +--------+--------+
+                                             ?        ?        ?
+                                           TOKEN      PIN      QR
+                                             ¦        ¦        ¦
+                                             +--------+--------+
+                                                      ?
+                                                VIGENCIA 3 MIN
+                                                      ¦
+                                                      ?
+                                                  COMERCIO
+                                                      ¦
+                                                      ?
+                                                ESCANEA QR
+                                                      ¦
+                                                      ?
+                                               VALIDAR TOKEN
+                                                      ¦
+                                                      ?
+                                                 VALIDAR PIN
+                                                      ¦
+                                                      ?
+                                               VALIDAR MONTO
+                                                      ¦
+                                                      ?
+                                                  AUTORIZAR
+                                                      ¦
+                                                      ?
+                                                  PROCESAR
+                                                      ¦
+                                                      ?
+                                             PAGO CONFIRMADO
+                                                      ¦
+                              +-----------------------+--------------------+
+                              ?                       ?                    ?
+                             KIDS                   MASTER             COMERCIO
+                              ¦                       ¦                    ¦
+                              +-----------------------+--------------------+
+                                                      ?
+                                                 HISTORIAL
+                                                      ¦
+                                                      ?
+                                                   AUDITORÍA
+Este flujo recoge la secuencia definida en el documento: solicitud ? validación del comercio ? bloqueo o notificación al tutor ? aprobación/rechazo ? token/PIN/QR ? validación del comercio ? pago confirmado ? historial/auditoría.
+47. Prioridad de desarrollo
+Para no complicar al equipo Flutter, desarrollaría CIERVO Kids en este orden:
+FASE 1 - Base
+1. Login/roles.
+2. Kids Home.
+3. Master Dashboard.
+4. Merchant.
+5. Modelos y estados.
+FASE 2 - Shield
+6. Motor de reglas.
+7. Edad.
+8. Horarios.
+9. Categorías.
+10. Geolocalización.
+11. Límites.
+12. Saldo.
+13. Estado Kids.
+14. Contador de seguridad.
+FASE 3 - Solicitud
+15. QR.
+16. ID Comercio.
+17. Buscar comercio.
+18. Datos comercio.
+19. Monto.
+20. Motivo.
+21. Reserva de admisión.
+22. Envío al Master.
+FASE 4 - Autorización
+23. Push Master.
+24. Aprobar/rechazar.
+25. Revalidación Shield.
+26. Token.
+27. PIN.
+28. QR dinámico.
+29. Expiración 3 minutos.
+FASE 5 - Cobro
+30. Escaneo comercio.
+31. Validación Token.
+32. Validación PIN.
+33. Confirmación.
+34. Ledger.
+35. Notificaciones.
+FASE 6 - Seguridad
+36. Intentos.
+37. LOCK_SECURITY.
+38. Bloqueo de dispositivos/credenciales.
+39. Desbloqueo Master.
+40. Auditoría.
+FASE 7 - Chat
+41. Solicitud por chat.
+42. Adjuntar QR.
+43. Adjuntar ID comercio.
+44. Ubicación.
+45. Monto.
+46. Aprobar/rechazar desde chat.
+La parte diferenciadora de CIERVO Kids queda entonces muy clara: el menor puede iniciar una solicitud desde cualquier comercio mediante QR, ID o búsqueda, pero CIERVO Shield decide si puede solicitar, el Master decide si autoriza y el comercio solo puede cobrar mediante una autorización temporal válida. Esa es la lógica central que debe mantenerse en todas las pantallas y APIs.
+

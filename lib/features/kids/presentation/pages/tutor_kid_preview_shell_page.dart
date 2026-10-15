@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
 import '../../../../core/kids/selected_kid_context.dart';
@@ -8,6 +9,7 @@ import '../../../family_chat/presentation/pages/family_chat_page.dart';
 import '../../../kid_businesses/presentation/pages/kid_businesses_page.dart';
 import '../../../kid_wallet/presentation/pages/kid_wallet_page.dart';
 import '../../domain/repositories/kids_repository.dart';
+import '../bloc/tutor_kid_preview_bloc.dart';
 import 'allowed_businesses_page.dart';
 import 'child_wallet_page.dart';
 
@@ -121,117 +123,118 @@ class _TutorKidPreviewShellPageState extends State<TutorKidPreviewShellPage> {
   };
 }
 
-class _TutorKidPreviewHome extends StatefulWidget {
+class _TutorKidPreviewHome extends StatelessWidget {
   const _TutorKidPreviewHome({required this.childId, required this.childName});
 
   final String childId;
   final String childName;
 
   @override
-  State<_TutorKidPreviewHome> createState() => _TutorKidPreviewHomeState();
-}
-
-class _TutorKidPreviewHomeState extends State<_TutorKidPreviewHome> {
-  final _repository = getIt<KidsRepository>();
-  Map<String, dynamic>? _wallet;
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() => _loading = true);
-    final result = await _repository.childWallet(widget.childId);
-    if (!mounted) return;
-    result.when(
-      success: (data) => setState(() {
-        _wallet = data;
-        _loading = false;
-      }),
-      failure: (_) => setState(() => _loading = false),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => TutorKidPreviewBloc(
+        getIt<KidsRepository>(),
+        childId: childId,
+      )..add(TutorKidPreviewStarted()),
+      child: _TutorKidPreviewHomeView(childId: childId, childName: childName),
     );
   }
+}
+
+class _TutorKidPreviewHomeView extends StatelessWidget {
+  const _TutorKidPreviewHomeView({
+    required this.childId,
+    required this.childName,
+  });
+
+  final String childId;
+  final String childName;
 
   double _num(dynamic value) =>
       value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
   @override
   Widget build(BuildContext context) {
-    final balance = _num(_wallet?['availableBalance'] ?? _wallet?['balance']);
-    final currency = '${_wallet?['currency'] ?? 'COP'}';
-
-    return Scaffold(
-      appBar: AppBar(title: Text('Hola, ${widget.childName}')),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Saldo disponible',
-                          style: Theme.of(context).textTheme.bodySmall,
+    return BlocBuilder<TutorKidPreviewBloc, TutorKidPreviewState>(
+      builder: (context, state) {
+        final balance = _num(
+          state.wallet?['availableBalance'] ?? state.wallet?['balance'],
+        );
+        final currency = '${state.wallet?['currency'] ?? 'COP'}';
+        final loading =
+            state.status == TutorKidPreviewStatus.initial ||
+            state.status == TutorKidPreviewStatus.loading;
+        return Scaffold(
+          appBar: AppBar(title: Text('Hola, $childName')),
+          body: loading
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Saldo disponible',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            Text(
+                              '$currency ${balance.toStringAsFixed(0)}',
+                              style: Theme.of(context).textTheme.displaySmall,
+                            ),
+                          ],
                         ),
-                        Text(
-                          '$currency ${balance.toStringAsFixed(0)}',
-                          style: Theme.of(context).textTheme.displaySmall,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    ListTile(
+                      leading: const Icon(Icons.storefront_outlined),
+                      title: const Text('Comercios permitidos'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              AllowedBusinessesPage(childId: childId),
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                ListTile(
-                  leading: const Icon(Icons.storefront_outlined),
-                  title: const Text('Comercios permitidos'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) =>
-                          AllowedBusinessesPage(childId: widget.childId),
+                    ListTile(
+                      leading: const Icon(Icons.account_balance_wallet_outlined),
+                      title: const Text('Wallet del menor'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ChildWalletPage(childId: childId),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.account_balance_wallet_outlined),
-                  title: const Text('Wallet del menor'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ChildWalletPage(childId: widget.childId),
+                    ListTile(
+                      leading: const Icon(Icons.shopping_bag_outlined),
+                      title: const Text('Vista comercios Kids'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const KidBusinessesPage(),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(Icons.shopping_bag_outlined),
-                  title: const Text('Vista comercios Kids'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const KidBusinessesPage(),
+                    ListTile(
+                      leading: const Icon(Icons.account_balance_wallet_outlined),
+                      title: const Text('Vista wallet Kids (app menor)'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const KidWalletPage(),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                ListTile(
-                  leading: const Icon(Icons.account_balance_wallet_outlined),
-                  title: const Text('Vista wallet Kids (app menor)'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const KidWalletPage(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+        );
+      },
     );
   }
 }

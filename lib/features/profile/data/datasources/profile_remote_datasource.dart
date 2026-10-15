@@ -26,6 +26,12 @@ abstract interface class ProfileRemoteDataSource {
 
   Future<UserProfileDto> updateMe(UpdateProfileRequestDto request);
 
+  Future<void> linkPhone({
+    required String phone,
+    required String countryCode,
+    String? firebaseIdToken,
+  });
+
   Future<ProfilePhotoUpload> uploadPhoto({
     required String path,
     required String fileName,
@@ -51,6 +57,23 @@ class DioProfileRemoteDataSource implements ProfileRemoteDataSource {
       '/api/users/me',
     );
     return UserProfileDto.fromJson(unwrapApiMap(response.data));
+  }
+
+  @override
+  Future<void> linkPhone({
+    required String phone,
+    required String countryCode,
+    String? firebaseIdToken,
+  }) async {
+    await _client.dio.post<Map<String, dynamic>>(
+      '/api/users/me/phone',
+      data: {
+        'phone': phone,
+        'countryCode': countryCode,
+        if (firebaseIdToken != null && firebaseIdToken.isNotEmpty)
+          'firebaseIdToken': firebaseIdToken,
+      },
+    );
   }
 
   @override

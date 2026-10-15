@@ -1,161 +1,102 @@
 // ignore_for_file: unnecessary_underscores
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../core/utils/display_labels.dart';
 import '../../data/booking_repository.dart';
+import '../../../users/domain/entities/user_search_result.dart';
+import '../../../users/presentation/pages/user_search_page.dart';
 import '../../../wallet/presentation/pages/request_money_page.dart';
 import '../../domain/entities/booking.dart';
 import '../../../qr_wallet/domain/entities/ciervo_qr_item.dart';
 import '../../../qr_wallet/presentation/widgets/ciervo_qr_card.dart';
+import '../bloc/reservations_bloc.dart';
+import '../bloc/reservations_state.dart';
 import 'new_reservation_page.dart';
 
-class ReservationsPage extends StatefulWidget {
+class ReservationsPage extends StatelessWidget {
   const ReservationsPage({super.key});
-  @override
-  State<ReservationsPage> createState() => _ReservationsPageState();
-}
-
-class _ReservationsPageState extends State<ReservationsPage> {
-  late Future<List<Booking>> _bookings;
 
   @override
-  void initState() {
-    super.initState();
-    _reload();
-  }
-
-  void _reload() {
-    _bookings = getIt<BookingRepository>().getMine().then(
-      (result) => result.when(
-        success: (value) => value,
-        failure: (error) => throw error,
-      ),
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          ReservationsBloc(getIt<BookingRepository>())
+            ..add(const ReservationsLoad()),
+      child: const _ReservationsView(),
     );
   }
+}
 
-  Future<void> _openNewReservation() async {
+class _ReservationsView extends StatefulWidget {
+  const _ReservationsView();
+
+  @override
+  State<_ReservationsView> createState() => _ReservationsViewState();
+}
+
+class _ReservationsViewState extends State<_ReservationsView> {
+  String _city = '';
+  String _zone = '';
+
+  Future<void> _reload(BuildContext context) {
+    final bloc = context.read<ReservationsBloc>();
+    final done = bloc.stream.firstWhere(
+      (state) =>
+          state.status == ReservationsStatus.loaded ||
+          state.status == ReservationsStatus.empty ||
+          state.status == ReservationsStatus.failure,
+    );
+    bloc.add(const ReservationsLoad());
+    return done;
+  }
+
+  Future<void> _openNewReservation(BuildContext context) async {
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => const NewReservationPage()),
     );
-    if (created == true && mounted) {
-      setState(_reload);
+    if (created == true && context.mounted) {
+      context.read<ReservationsBloc>().add(const ReservationsLoad());
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Mis reservas'),
-      actions: [
-        IconButton(
-          tooltip: 'Buscar por codigo',
-          onPressed: _searchByCode,
-          icon: const Icon(Icons.manage_search),
-        ),
-      ],
-    ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _openNewReservation,
-      icon: const Icon(Icons.add),
-      label: const Text('Nueva reserva'),
-    ),
-    body: FutureBuilder<List<Booking>>(
-      future: _bookings,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const CiervoBrandLoader(message: 'Cargando tus reservas');
-        }
-        if (snapshot.hasError) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(UserErrorMessage.from(snapshot.error!)),
-                  TextButton(
-                    onPressed: () => setState(_reload),
-                    child: const Text('Reintentar'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        final bookings = snapshot.data ?? const [];
-        if (bookings.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.all(AppSpacing.lg),
-            child: CiervoEmptyState(
-              title: 'Aun no tienes reservas',
-              description: 'Tus proximas reservas apareceran aqui.',
-              icon: Icons.event_available_outlined,
-            ),
-          );
-        }
-        return RefreshIndicator(
-          onRefresh: () async => setState(_reload),
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            children: _groupedBookings(bookings)
-                .expand(
-                  (group) => [
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        top: AppSpacing.sm,
-                        bottom: AppSpacing.xs,
-                      ),
-                      child: Text(
-                        group.key,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    ...group.value.map(
-                      (booking) => Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                        child: _BookingCard(
-                          booking: booking,
-                          onRefresh: () => setState(_reload),
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-                .toList(),
-          ),
-        );
-      },
-    ),
-  );
-
-  Future<void> _searchByCode() async {
-    final controller = TextEditingController();
-    final code = await showDialog<String>(
+  Future<void> _searchByCode(BuildContext context) async {
+    final identity = TextEditingController();
+    final city = TextEditingController(text: _city);
+    final zone = TextEditingController(text: _zone);
+    final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Consultar reserva'),
+        title: const Text('Buscar reserva'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Puedes buscar por código RSV, @usuario o número de documento. '
-              'También puedes escanear un QR guardado en favoritos.',
+              'Filtra por CIERVO ID, @usuario o código RSV. '
+              'También puedes acotar por ciudad y zona.',
             ),
             const SizedBox(height: AppSpacing.sm),
             TextField(
-              controller: controller,
+              controller: identity,
               autofocus: true,
               decoration: const InputDecoration(
-                hintText: 'RSV-XXXXXXXX · @toesca · documento',
-                helperText: 'Ejemplos: RSV-AB12CD34, @toesca o 12345678',
+                labelText: 'CIERVO ID, @usuario o código',
+                hintText: 'CIERVO-12345678 · @toesca · RSV-AB12CD34',
               ),
+            ),
+            TextField(
+              controller: city,
+              decoration: const InputDecoration(labelText: 'Ciudad'),
+            ),
+            TextField(
+              controller: zone,
+              decoration: const InputDecoration(labelText: 'Zona'),
             ),
           ],
         ),
@@ -165,56 +106,208 @@ class _ReservationsPageState extends State<ReservationsPage> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Buscar'),
           ),
         ],
       ),
     );
-    controller.dispose();
-    if (code == null || code.trim().isEmpty || !mounted) return;
+    final code = identity.text.trim();
+    final nextCity = city.text.trim();
+    final nextZone = zone.text.trim();
+    identity.dispose();
+    city.dispose();
+    zone.dispose();
+    if (accepted != true || !context.mounted) return;
+    setState(() {
+      _city = nextCity;
+      _zone = nextZone;
+    });
+    if (code.isEmpty) return;
+    context.read<ReservationsBloc>().add(ReservationsLookup(code));
+  }
 
-    final query = code.trim();
-    final result = await getIt<BookingRepository>().lookup(query);
-    if (!mounted) return;
-    result.when(
-      success: (booking) => showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: Text(booking.publicCode),
-          content: _BookingDetails(booking: booking),
+  @override
+  Widget build(BuildContext context) {
+    return BlocListener<ReservationsBloc, ReservationsState>(
+      listenWhen: (previous, current) =>
+          current.noticeToken != previous.noticeToken,
+      listener: (context, state) {
+        switch (state.notice) {
+          case ReservationsNotice.lookupFound:
+            final booking = state.lookupBooking;
+            if (booking == null) return;
+            showDialog<void>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: Text(booking.publicCode),
+                content: _BookingDetails(booking: booking),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cerrar'),
+                  ),
+                ],
+              ),
+            );
+          case ReservationsNotice.lookupFailed:
+          case ReservationsNotice.failed:
+          case ReservationsNotice.invited:
+          case ReservationsNotice.accepted:
+          case ReservationsNotice.rejected:
+            final message = state.noticeMessage;
+            if (message == null) return;
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(message)));
+          case ReservationsNotice.none:
+            break;
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Mis reservas'),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cerrar'),
+            IconButton(
+              tooltip: 'Buscar por codigo',
+              onPressed: () => _searchByCode(context),
+              icon: const Icon(Icons.manage_search),
             ),
           ],
         ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _openNewReservation(context),
+          icon: const Icon(Icons.add),
+          label: const Text('Nueva reserva'),
+        ),
+        body: BlocBuilder<ReservationsBloc, ReservationsState>(
+          builder: (context, state) {
+            if (state.status == ReservationsStatus.initial ||
+                (state.status == ReservationsStatus.loading &&
+                    state.bookings.isEmpty)) {
+              return const CiervoBrandLoader(message: 'Cargando tus reservas');
+            }
+            if (state.status == ReservationsStatus.failure) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(state.errorMessage ?? 'Intenta nuevamente.'),
+                      TextButton(
+                        onPressed: () => _reload(context),
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            if (state.status == ReservationsStatus.empty ||
+                state.bookings.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: CiervoEmptyState(
+                  title: 'Aun no tienes reservas',
+                  description: 'Tus proximas reservas apareceran aqui.',
+                  icon: Icons.event_available_outlined,
+                ),
+              );
+            }
+            return RefreshIndicator(
+              onRefresh: () => _reload(context),
+              child: ListView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                children: _groupedBookings(
+                  state.bookings.where((booking) {
+                    final city = _city.toLowerCase();
+                    final zone = _zone.toLowerCase();
+                    final cityOk =
+                        city.isEmpty ||
+                        (booking.city ?? '').toLowerCase().contains(city);
+                    final zoneText =
+                        '${booking.categoryName ?? ''} ${booking.businessName ?? ''}'
+                            .toLowerCase();
+                    final zoneOk = zone.isEmpty || zoneText.contains(zone);
+                    return cityOk && zoneOk;
+                  }).toList(),
+                )
+                    .expand(
+                      (group) => [
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: AppSpacing.sm,
+                            bottom: AppSpacing.xs,
+                          ),
+                          child: Text(
+                            group.key,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        ...group.value.map(
+                          (booking) => Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
+                            child: _BookingCard(
+                              booking: booking,
+                              busy:
+                                  state.busyBookingId == booking.id &&
+                                  state.status == ReservationsStatus.submitting,
+                              onRefresh: () => context
+                                  .read<ReservationsBloc>()
+                                  .add(const ReservationsLoad()),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                    .toList(),
+              ),
+            );
+          },
+        ),
       ),
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
     );
   }
 }
 
 class _BookingCard extends StatelessWidget {
-  const _BookingCard({required this.booking, required this.onRefresh});
+  const _BookingCard({
+    required this.booking,
+    required this.onRefresh,
+    required this.busy,
+  });
+
   final Booking booking;
   final VoidCallback onRefresh;
+  final bool busy;
+
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
       padding: const EdgeInsets.all(AppSpacing.md),
-      child: _BookingDetails(booking: booking, onRefresh: onRefresh),
+      child: _BookingDetails(
+        booking: booking,
+        onRefresh: onRefresh,
+        busy: busy,
+      ),
     ),
   );
 }
 
 class _BookingDetails extends StatelessWidget {
-  const _BookingDetails({required this.booking, this.onRefresh});
+  const _BookingDetails({
+    required this.booking,
+    this.onRefresh,
+    this.busy = false,
+  });
+
   final Booking booking;
   final VoidCallback? onRefresh;
+  final bool busy;
+
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
@@ -250,10 +343,11 @@ class _BookingDetails extends StatelessWidget {
             ),
           ),
           icon: const Icon(Icons.chat_outlined),
-          label: const Text('Pedir pago en chat'),
+          label: const Text('Pedir pago con Pindunk'),
         ),
       ],
       const SizedBox(height: AppSpacing.md),
+      _BookingGuestsPanel(booking: booking, busy: busy),
       if (booking.requiresPrepayment &&
           !_isBookingConfirmed(booking.status)) ...[
         Text(
@@ -287,6 +381,7 @@ class _BookingDetails extends StatelessWidget {
     padding: const EdgeInsets.only(top: 3),
     child: Text('$label: $value'),
   );
+
   String _date(DateTime? value) => value == null
       ? 'Sin información'
       : value.toLocal().toString().substring(0, 16);
@@ -307,15 +402,11 @@ CiervoQrStatus _qrStatusForBooking(Booking booking) {
       text.contains('denied')) {
     return CiervoQrStatus.cancelled;
   }
-  if (text.contains('expir')) {
-    return CiervoQrStatus.expired;
-  }
+  if (text.contains('expir')) return CiervoQrStatus.expired;
   if (booking.requiresPrepayment && !_isBookingConfirmed(text)) {
     return CiervoQrStatus.unknown;
   }
-  if (_isBookingConfirmed(text)) {
-    return CiervoQrStatus.active;
-  }
+  if (_isBookingConfirmed(text)) return CiervoQrStatus.active;
   if (text.contains('pending') || text.contains('pendiente')) {
     return CiervoQrStatus.unknown;
   }
@@ -338,4 +429,93 @@ List<MapEntry<String, List<Booking>>> _groupedBookings(List<Booking> bookings) {
     groups.putIfAbsent(key, () => []).add(booking);
   }
   return groups.entries.toList();
+}
+
+class _BookingGuestsPanel extends StatelessWidget {
+  const _BookingGuestsPanel({required this.booking, required this.busy});
+
+  final Booking booking;
+  final bool busy;
+
+  Future<void> _invite(BuildContext context) async {
+    final picked = await Navigator.of(context).push<UserSearchResult>(
+      MaterialPageRoute(
+        builder: (_) => const UserSearchPage(pickRecipient: true),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    final userId = int.tryParse(picked.userId);
+    context.read<ReservationsBloc>().add(
+      ReservationsInviteGuests(
+        bookingId: booking.id,
+        userIds: userId == null ? const [] : [userId],
+        ciervoUserCodes: [
+          if (picked.ciervoUserCode != null &&
+              picked.ciervoUserCode!.isNotEmpty)
+            picked.ciervoUserCode!,
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pendingGuest =
+        !booking.isHost &&
+        (booking.guestStatus ?? '').toLowerCase().contains('pend');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Invitados', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: AppSpacing.xs),
+        if (booking.guests.isEmpty)
+          const Text('Todavía no hay invitados Ciervo.')
+        else
+          ...booking.guests.map(
+            (guest) => Text(
+              '${guest.displayName}${guest.status == null ? '' : ' · ${guest.status}'}',
+            ),
+          ),
+        const SizedBox(height: AppSpacing.sm),
+        if (booking.isHost)
+          OutlinedButton.icon(
+            onPressed: busy ? null : () => _invite(context),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: const Text('Invitar contacto'),
+          ),
+        if (pendingGuest)
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () => context.read<ReservationsBloc>().add(
+                          ReservationsRespondGuest(
+                            bookingId: booking.id,
+                            accept: true,
+                          ),
+                        ),
+                  child: const Text('Aceptar'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () => context.read<ReservationsBloc>().add(
+                          ReservationsRespondGuest(
+                            bookingId: booking.id,
+                            accept: false,
+                          ),
+                        ),
+                  child: const Text('Rechazar'),
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
 }

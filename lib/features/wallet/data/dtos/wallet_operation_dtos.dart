@@ -9,6 +9,13 @@ class RechargeIntentDto {
     required this.preferenceId,
     required this.checkoutUrl,
     required this.status,
+    this.countryCode,
+    this.currency,
+    this.amount,
+    this.checkoutHost,
+    this.publicKey,
+    this.countryFromProfile = false,
+    this.assumedDefaultCountry = false,
   });
 
   factory RechargeIntentDto.fromJson(Map<String, dynamic> json) {
@@ -16,9 +23,16 @@ class RechargeIntentDto {
     final source = data is Map<String, dynamic> ? data : json;
     final intent = source['intent'];
     final intentSource = intent is Map<String, dynamic> ? intent : source;
+    final fromProfilePresent = source.containsKey('countryFromProfile');
+    final assumedPresent = source.containsKey('assumedDefaultCountry');
+    final countryFromProfile = source['countryFromProfile'] == true;
     return RechargeIntentDto(
       id: _string(intentSource, const ['id', 'paymentIntentId', 'intentId']),
-      preferenceId: _string(source, const ['preferenceId', 'preference_id']),
+      preferenceId: _string(source, const [
+        'preferenceId',
+        'preference_id',
+        'providerPreferenceId',
+      ]),
       checkoutUrl: _string(source, const [
         'checkoutUrl',
         'initPoint',
@@ -27,6 +41,17 @@ class RechargeIntentDto {
       status: _string(intentSource, const ['status']).isEmpty
           ? 'pending'
           : _string(intentSource, const ['status']),
+      countryCode: _nullableString(source, const ['countryCode']),
+      currency: _nullableString(source, const ['currency']),
+      amount: source['amount'] is num
+          ? (source['amount'] as num).toDouble()
+          : double.tryParse('${source['amount'] ?? ''}'),
+      checkoutHost: _nullableString(source, const ['checkoutHost']),
+      publicKey: _nullableString(source, const ['publicKey', 'public_key']),
+      countryFromProfile: countryFromProfile,
+      assumedDefaultCountry: assumedPresent
+          ? source['assumedDefaultCountry'] == true
+          : fromProfilePresent && !countryFromProfile,
     );
   }
 
@@ -34,12 +59,26 @@ class RechargeIntentDto {
   final String preferenceId;
   final String checkoutUrl;
   final String status;
+  final String? countryCode;
+  final String? currency;
+  final double? amount;
+  final String? checkoutHost;
+  final String? publicKey;
+  final bool countryFromProfile;
+  final bool assumedDefaultCountry;
 
   RechargeIntent toDomain() => RechargeIntent(
     id: id,
     preferenceId: preferenceId,
     checkoutUrl: checkoutUrl,
     status: status,
+    countryCode: countryCode,
+    currency: currency,
+    amount: amount,
+    checkoutHost: checkoutHost,
+    publicKey: publicKey,
+    countryFromProfile: countryFromProfile,
+    assumedDefaultCountry: assumedDefaultCountry,
   );
 }
 

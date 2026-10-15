@@ -58,7 +58,7 @@ class _ShareRepository implements ChatRepository {
   String? message;
 
   @override
-  Future<Result<List<ChatConversation>>> conversations() async =>
+  Future<Result<List<ChatConversation>>> conversations({String? folder}) async =>
       const Success([
         ChatConversation(
           id: '44',

@@ -8,15 +8,17 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_radii.dart';
 import '../../../financial_history/presentation/pages/financial_history_page.dart';
 import '../../../notifications/domain/entities/notification_badges.dart';
-import '../../../notifications/presentation/cubit/notification_badges_cubit.dart';
+import '../../../notifications/presentation/bloc/notification_badges_bloc.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
 import '../../../qr_hub/presentation/pages/qr_hub_page.dart';
 import '../../../profile/domain/repositories/profile_repository.dart';
+import '../../../profile/presentation/bloc/profile_snapshot_bloc.dart';
 import '../../../../shared/widgets/ciervo_user_id_badge.dart';
 import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../domain/entities/wallet_card.dart';
 import '../../domain/entities/wallet_transaction.dart';
-import '../cubit/wallet_cubit.dart';
+import '../bloc/wallet_bloc.dart';
+import '../bloc/wallet_event.dart';
 import '../cubit/wallet_state.dart';
 import '../utils/nfc_navigation.dart';
 import 'ciervo_digital_card.dart';
@@ -37,26 +39,6 @@ class PremiumWalletDashboard extends StatefulWidget {
 
 class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
   String? _displayAlias;
-  String _userName = 'Usuario';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProfile();
-  }
-
-  Future<void> _loadProfile() async {
-    final result = await getIt<ProfileRepository>().getMe();
-    if (!mounted) return;
-    result.when(
-      success: (profile) => setState(() {
-        _userName = profile.firstName.isNotEmpty
-            ? profile.firstName
-            : profile.fullName.split(' ').first;
-      }),
-      failure: (_) {},
-    );
-  }
 
   WalletCard? get _card =>
       widget.state.selectedCard ??
@@ -65,6 +47,18 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          ProfileSnapshotBloc(getIt<ProfileRepository>())
+            ..add(const ProfileSnapshotLoad()),
+      child: BlocBuilder<ProfileSnapshotBloc, ProfileSnapshotState>(
+        builder: (context, profileState) =>
+            _dashboard(context, profileState.displayFirstName),
+      ),
+    );
+  }
+
+  Widget _dashboard(BuildContext context, String userName) {
     final palette = CiervoWalletPalette.of(context);
     final card = _card;
     final balance = card?.availableBalance ?? 0;
@@ -76,7 +70,17 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
       child: SafeArea(
         child: RefreshIndicator(
           color: CiervoBrandColors.gold,
-          onRefresh: context.read<WalletCubit>().load,
+          onRefresh: () {
+            final bloc = context.read<WalletBloc>();
+            final done = bloc.stream.firstWhere(
+              (next) =>
+                  next.status == WalletStatus.loaded ||
+                  next.status == WalletStatus.empty ||
+                  next.status == WalletStatus.failure,
+            );
+            bloc.add(const WalletLoad());
+            return done;
+          },
           child: ListView(
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
@@ -85,14 +89,14 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
               AppSpacing.xxl,
             ),
             children: [
-              _Header(userName: _userName, palette: palette),
+              _Header(userName: userName, palette: palette),
               if (widget.state.ciervoUserCode != null) ...[
                 const SizedBox(height: AppSpacing.sm),
               ],
               const SizedBox(height: AppSpacing.lg),
               if (card != null)
                 CiervoDigitalCard(
-                  holderName: _userName,
+                  holderName: userName,
                   alias: _displayAlias ?? card.name,
                   status: card.status,
                   mask: card.mask ?? 'Tarjeta digital CIERVO',
@@ -116,7 +120,7 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
                           ),
                         );
                         if (context.mounted) {
-                          await context.read<WalletCubit>().load();
+                          context.read<WalletBloc>().add(const WalletLoad());
                         }
                       },
               ),
@@ -192,7 +196,7 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
   }
 
   Future<void> _confirmBlockCard(BuildContext context, WalletCard card) async {
-    final cubit = context.read<WalletCubit>();
+    final cubit = context.read<WalletBloc>();
     final isBlocked = card.isBlocked;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -217,9 +221,9 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
     );
     if (confirmed == true && context.mounted) {
       if (isBlocked) {
-        await cubit.unblock(card.id);
+        cubit.add(WalletUnblock(card.id));
       } else {
-        await cubit.block(card.id);
+        cubit.add(WalletBlock(card.id));
       }
     }
   }
@@ -260,7 +264,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        BlocBuilder<NotificationBadgesCubit, NotificationBadges>(
+        BlocBuilder<NotificationBadgesBloc, NotificationBadges>(
           builder: (context, badges) {
             final count = badges.total;
             return IconButton(
@@ -393,7 +397,7 @@ class _QuickActionsRow extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: [
         _CircleAction(
-          label: 'Movimientos',
+          label: 'Estado de cuenta',
           icon: Icons.credit_card_outlined,
           palette: palette,
           onTap: () => Navigator.of(context).push(

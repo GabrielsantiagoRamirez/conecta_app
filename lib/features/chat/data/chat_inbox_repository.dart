@@ -17,8 +17,25 @@ class ChatInboxRepository {
   final FamilyChatRepository _familyChatRepository;
   final VakupliRepository _vakupliRepository;
 
-  Future<Result<List<ChatInboxItem>>> loadInbox() async {
-    final internalResult = await _chatRepository.conversations();
+  Future<Result<List<ChatInboxItem>>> loadInbox({String folder = 'active'}) async {
+    final internalResult = await _chatRepository.conversations(folder: folder);
+    if (folder == 'history') {
+      return internalResult.when(
+        failure: Failure.new,
+        success: (internalConversations) {
+          return Success(
+            internalConversations
+                .map(
+                  (conversation) => ChatInboxItem(
+                    conversation: conversation,
+                    source: ChatInboxSource.internal,
+                  ),
+                )
+                .toList(),
+          );
+        },
+      );
+    }
     final familyResult = await _familyChatRepository.conversations();
     final vakupliResult = await _vakupliRepository.listGroups();
 

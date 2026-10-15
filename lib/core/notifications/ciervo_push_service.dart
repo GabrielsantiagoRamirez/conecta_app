@@ -55,16 +55,18 @@ class CiervoPushService {
     }
 
     try {
-      await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
-      );
-      _firebaseReady = true;
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+          options: DefaultFirebaseOptions.currentPlatform,
+        );
+      }
+      _firebaseReady = Firebase.apps.isNotEmpty;
     } catch (error) {
       debugPrint('[FCM] Firebase no configurado: ${error.runtimeType}');
       return;
     }
 
-    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+    await bindFirebaseMessagingBackgroundHandler();
 
     final messaging = FirebaseMessaging.instance;
     await messaging.setForegroundNotificationPresentationOptions(
@@ -83,13 +85,10 @@ class CiervoPushService {
     final initial = await messaging.getInitialMessage();
     if (initial != null) _handleOpenedPayload(initial.data);
 
-    // Pedir permiso al arrancar para que los pushes lleguen a la bandeja
-    // aunque la app esté en segundo plano o cerrada.
-    final allowed = await NotificationPresenter.hasDisplayPermission()
-        ? true
-        : await NotificationPresenter.requestDisplayPermission();
-    if (!allowed) {
-      debugPrint('[FCM] Permiso de notificaciones denegado.');
+    // No pedir el diálogo aquí: ubicación y notificaciones se solicitan
+    // juntas al entrar. Si aún no hay permiso, el token se registra después.
+    if (!await NotificationPresenter.hasDisplayPermission()) {
+      debugPrint('[FCM] Permiso de notificaciones pendiente.');
       return;
     }
 
@@ -113,11 +112,8 @@ class CiervoPushService {
     try {
       // Sin permiso Android 13+ no hay token útil ni pushes en bandeja.
       if (!await NotificationPresenter.hasDisplayPermission()) {
-        final granted = await NotificationPresenter.requestDisplayPermission();
-        if (!granted) {
-          debugPrint('[FCM] Permiso de notificaciones denegado.');
-          return;
-        }
+        debugPrint('[FCM] Permiso de notificaciones pendiente.');
+        return;
       }
       final token = await FirebaseMessaging.instance.getToken();
       if (token != null) await _registerToken(token);
@@ -173,6 +169,10 @@ class CiervoPushService {
     final context = _navigatorKey?.currentContext;
     if (context == null) return;
     NotificationDeepLink.openFromPayload(context, data);
+    final notificationId = data['notificationId']?.toString();
+    if (notificationId != null && notificationId.isNotEmpty) {
+      unawaited(_dataSource.notification(notificationId, markRead: true));
+    }
   }
 
   void _notifyInboxRefresh() {

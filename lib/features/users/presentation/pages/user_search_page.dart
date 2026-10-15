@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/contacts/contacts_matcher.dart';
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/location/location_service.dart';
 import '../../../../core/permissions/permission_kind.dart';
 import '../../../../core/permissions/permission_manager.dart';
 import '../../../../core/permissions/widgets/permission_denied_state.dart';
@@ -11,20 +9,20 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
-import '../../../chat/domain/repositories/chat_repository.dart';
-import '../../../chat/presentation/pages/chat_conversation_page.dart';
+import '../../../identity/presentation/identity_contact.dart';
 import '../../../chat_payments/presentation/pages/chat_gift_page.dart';
 import '../../../chat_payments/presentation/pages/chat_pay_page.dart';
 import '../../../wallet/presentation/pages/recharge_by_ciervo_id_page.dart';
 import '../../../wallet/presentation/pages/request_money_page.dart';
 import '../../../safety/data/models/safety_models.dart';
-import '../../../safety/data/services/safety_filter_cache.dart';
 import '../../../safety/domain/repositories/safety_repository.dart';
 import '../../../safety/presentation/widgets/safety_sheets.dart';
+import '../../../friends/data/friends_repository.dart';
 import '../../data/user_search_repository.dart';
 import '../../domain/entities/user_search_result.dart';
+import '../bloc/user_search_bloc.dart';
 
-class UserSearchPage extends StatefulWidget {
+class UserSearchPage extends StatelessWidget {
   const UserSearchPage({
     this.selectMode = false,
     this.pickRecipient = false,
@@ -38,24 +36,40 @@ class UserSearchPage extends StatefulWidget {
   final bool pickRecipient;
 
   @override
-  State<UserSearchPage> createState() => _UserSearchPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => UserSearchBloc(
+        getIt<UserSearchRepository>(),
+        getIt<FriendsRepository>(),
+        getIt<SafetyRepository>(),
+      )..add(const UserSearchStarted()),
+      child: _UserSearchView(
+        selectMode: selectMode,
+        pickRecipient: pickRecipient,
+      ),
+    );
+  }
 }
 
-class _UserSearchPageState extends State<UserSearchPage> {
-  final _controller = TextEditingController();
-  bool _includeOtherCountries = false;
-  bool _loading = false;
-  String? _error;
-  bool _isValidationHint = false;
-  bool _contactsPermissionDenied = false;
-  List<UserSearchResult> _results = const [];
-  String? _openingUserId;
+class _UserSearchView extends StatefulWidget {
+  const _UserSearchView({
+    required this.selectMode,
+    required this.pickRecipient,
+  });
+
+  final bool selectMode;
+  final bool pickRecipient;
 
   @override
-  void initState() {
-    super.initState();
-    getIt<SafetyRepository>().refreshLocalFilters();
-  }
+  State<_UserSearchView> createState() => _UserSearchViewState();
+}
+
+class _UserSearchViewState extends State<_UserSearchView> {
+  final _controller = TextEditingController();
+  String? _openingChatId;
+  bool _askingContacts = false;
+  List<UserSearchResult>? _dismissedAgainst;
+  final _dismissed = <String>{};
 
   @override
   void dispose() {
@@ -63,136 +77,68 @@ class _UserSearchPageState extends State<UserSearchPage> {
     super.dispose();
   }
 
-  Future<void> _matchContacts() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _isValidationHint = false;
-      _contactsPermissionDenied = false;
-    });
+  void _search() {
+    context.read<UserSearchBloc>().add(UserSearchQuery(_controller.text));
+  }
 
+  Future<void> _matchContacts() async {
+    if (_askingContacts) return;
+    setState(() => _askingContacts = true);
     final granted = await PermissionManager.instance.ensure(
       context,
       AppPermissionKind.contacts,
     );
     if (!mounted) return;
+    setState(() => _askingContacts = false);
+    final bloc = context.read<UserSearchBloc>();
     if (!granted) {
-      setState(() {
-        _loading = false;
-        _contactsPermissionDenied = true;
-        _results = const [];
-      });
+      bloc.add(const UserSearchContactsDenied());
       return;
     }
-
-    final result = await getIt<ContactsMatcher>().matchDeviceContacts();
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        final cache = getIt<SafetyFilterCache>();
-        _results = items
-            .where((user) => !cache.isUserBlocked(user.userId))
-            .toList();
-        _loading = false;
-        _error = _results.isEmpty
-            ? 'No encontramos contactos registrados en Ciervo.'
-            : null;
-        _isValidationHint = _results.isEmpty;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-        _results = const [];
-        _isValidationHint = false;
-      }),
-    );
+    bloc.add(const UserSearchMatchContacts());
   }
 
-  Future<void> _search() async {
-    final query = _controller.text.trim();
-    if (query.isEmpty) {
-      setState(() {
-        _error = null;
-        _isValidationHint = true;
-        _results = const [];
-        _contactsPermissionDenied = false;
-      });
-      return;
-    }
-    if (query.length < 2) {
-      setState(() {
-        _error = 'Escribe al menos 2 caracteres para buscar.';
-        _isValidationHint = true;
-        _results = const [];
-        _contactsPermissionDenied = false;
-      });
-      return;
-    }
-    setState(() {
-      _loading = true;
-      _error = null;
-      _isValidationHint = false;
-      _contactsPermissionDenied = false;
-    });
-
-    double? latitude;
-    double? longitude;
-    try {
-      final location = await getIt<LocationService>().currentLocation();
-      latitude = location.latitude;
-      longitude = location.longitude;
-    } catch (_) {}
-
-    final result = await getIt<UserSearchRepository>().search(
-      query: query,
-      includeOtherCountries: _includeOtherCountries,
-      latitude: latitude,
-      longitude: longitude,
-      sortBy: 'distance',
-    );
-    if (!mounted) return;
-    result.when(
-      success: (items) => setState(() {
-        final cache = getIt<SafetyFilterCache>();
-        _results = items
-            .where((user) => !cache.isUserBlocked(user.userId))
-            .toList();
-        _loading = false;
-      }),
-      failure: (error) => setState(() {
-        _error = UserErrorMessage.from(error);
-        _loading = false;
-        _results = const [];
-      }),
-    );
+  void _addFriend(UserSearchResult user) {
+    final bloc = context.read<UserSearchBloc>();
+    if (bloc.state.openingUserId != null || _openingChatId != null) return;
+    bloc.add(UserSearchAddFriend(user.userId));
   }
 
   Future<void> _openDirectChat(UserSearchResult user) async {
-    if (_openingUserId != null) return;
-    setState(() => _openingUserId = user.userId);
-    final result = await getIt<ChatRepository>().createDirectConversation(
-      targetUserId: user.userId,
+    final bloc = context.read<UserSearchBloc>();
+    if (bloc.state.openingUserId != null || _openingChatId != null) return;
+    setState(() => _openingChatId = user.userId);
+    await startCiervoDirectChat(
+      context,
+      peerUserId: user.userId,
+      title: user.fullName,
+      requestIfNeeded: true,
     );
     if (!mounted) return;
-    setState(() => _openingUserId = null);
-    result.when(
-      success: (conversation) async {
-        await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ChatConversationPage(
-              conversationId: conversation.id,
-              title: user.fullName,
-            ),
-          ),
-        );
-      },
-      failure: (error) => ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error)))),
-    );
+    setState(() => _openingChatId = null);
   }
 
-  Future<void> _showUserActions(UserSearchResult user) async {
+  void _hideUser(List<UserSearchResult> results, String userId) {
+    setState(() {
+      if (!identical(_dismissedAgainst, results)) {
+        _dismissed.clear();
+        _dismissedAgainst = results;
+      }
+      _dismissed.add(userId);
+    });
+  }
+
+  List<UserSearchResult> _visible(UserSearchState state) {
+    if (!identical(_dismissedAgainst, state.results)) return state.results;
+    return state.results
+        .where((user) => !_dismissed.contains(user.userId))
+        .toList();
+  }
+
+  Future<void> _showUserActions(
+    UserSearchResult user,
+    List<UserSearchResult> results,
+  ) async {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -229,6 +175,15 @@ class _UserSearchPageState extends State<UserSearchPage> {
               ),
             ),
             const Divider(height: 1),
+            if (user.canAddFriend)
+              ListTile(
+                leading: const Icon(Icons.person_add_alt_1_outlined),
+                title: const Text('Agregar amigo'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _addFriend(user);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.chat_bubble_outline),
               title: const Text('Abrir chat'),
@@ -269,7 +224,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
             ),
             ListTile(
               leading: const Icon(Icons.request_page_outlined),
-              title: const Text('Pinduck'),
+              title: const Text('Pindunk'),
               onTap: () {
                 Navigator.pop(context);
                 Navigator.of(this.context).push(
@@ -306,11 +261,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
                   reportedUserId: int.tryParse(user.userId),
                   subjectLabel: user.fullName,
                   allowBlockUser: true,
-                  onCompleted: () => setState(
-                    () => _results = _results
-                        .where((item) => item.userId != user.userId)
-                        .toList(),
-                  ),
+                  onCompleted: () => _hideUser(results, user.userId),
                 );
               },
             ),
@@ -323,11 +274,7 @@ class _UserSearchPageState extends State<UserSearchPage> {
                   this.context,
                   userId: int.tryParse(user.userId) ?? 0,
                   displayName: user.fullName,
-                  onBlocked: () => setState(
-                    () => _results = _results
-                        .where((item) => item.userId != user.userId)
-                        .toList(),
-                  ),
+                  onBlocked: () => _hideUser(results, user.userId),
                 );
               },
             ),
@@ -339,175 +286,208 @@ class _UserSearchPageState extends State<UserSearchPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(
-        widget.pickRecipient
-            ? 'Elegir destinatario'
-            : widget.selectMode
-            ? 'Invitar amigo'
-            : 'Buscar personas',
-      ),
-    ),
-    body: ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        TextField(
-          controller: _controller,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _search(),
-          decoration: InputDecoration(
-            hintText: 'Nombre, @usuario, CIERVO ID o teléfono',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.arrow_forward),
-              onPressed: _loading ? null : _search,
+  Widget build(BuildContext context) {
+    return BlocConsumer<UserSearchBloc, UserSearchState>(
+      listenWhen: (previous, current) =>
+          previous.noticeSeq != current.noticeSeq,
+      listener: (context, state) {
+        final notice = state.notice;
+        if (notice == null) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(notice)));
+      },
+      builder: (context, state) {
+        final results = _visible(state);
+        final query = _controller.text.trim();
+        final busy =
+            _askingContacts ||
+            state.status == UserSearchStatus.initial ||
+            state.loading;
+        return Scaffold(
+          appBar: AppBar(
+            title: Text(
+              widget.pickRecipient
+                  ? 'Elegir destinatario'
+                  : widget.selectMode
+                  ? 'Invitar amigo'
+                  : 'Buscar personas',
             ),
           ),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Incluir otros países'),
-          value: _includeOtherCountries,
-          onChanged: _loading
-              ? null
-              : (value) => setState(() => _includeOtherCountries = value),
-        ),
-        OutlinedButton.icon(
-          onPressed: _loading ? null : _matchContacts,
-          icon: const Icon(Icons.contacts_outlined),
-          label: const Text('Buscar en mis contactos'),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        if (_loading) const LinearProgressIndicator(),
-        if (_contactsPermissionDenied) ...[
-          const SizedBox(height: AppSpacing.md),
-          PermissionDeniedState(
-            kind: AppPermissionKind.contacts,
-            onRetry: _matchContacts,
-          ),
-        ] else if (_error != null && !_isValidationHint) ...[
-          const SizedBox(height: AppSpacing.md),
-          CiervoErrorState(
-            title: 'No pudimos buscar ahora',
-            description: _error!,
-            onRetry: _search,
-          ),
-        ] else if (_isValidationHint && _error != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            _error!,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ] else if (!_loading &&
-            _error == null &&
-            _results.isEmpty &&
-            _controller.text.trim().isEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Busca por nombre, teléfono o usuario para invitar.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        if (!_loading &&
-            _error == null &&
-            _results.isEmpty &&
-            _controller.text.trim().length >= 2)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.xl),
-            child: CiervoEmptyState(
-              title: 'Sin resultados',
-              description: 'No encontramos contactos con esa búsqueda.',
-              icon: Icons.person_search_outlined,
-            ),
-          ),
-        ..._results.map((user) {
-          final opening = _openingUserId == user.userId;
-          final identity = DisplayFormatters.identityLine(
-            username: user.username,
-            displayName: user.fullName,
-            ciervoId: user.ciervoUserCode,
-          );
-          final subtitle = [
-            if (identity.isNotEmpty) identity,
-            if (user.phoneMasked != null) user.phoneMasked,
-            if (user.matchedByPhone) 'Contacto del teléfono',
-            if (user.distanceLabel.isNotEmpty) user.distanceLabel,
-            if (user.distanceKm == null && user.city != null) user.city,
-            if (user.country != null) user.country,
-          ].join(' · ');
-          return ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: CircleAvatar(
-              backgroundImage: user.photoUrl != null
-                  ? NetworkImage(user.photoUrl!)
-                  : null,
-              child: user.photoUrl == null
-                  ? const Icon(Icons.person_outline)
-                  : null,
-            ),
-            title: Text(user.fullName),
-            subtitle: subtitle.isEmpty
-                ? const Text('Sin ubicación')
-                : Text(subtitle),
-            trailing: opening
-                ? const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : user.canStartConversation
-                ? PopupMenuButton<String>(
-                    onSelected: (value) {
-                      if (value == 'chat') {
-                        _openDirectChat(user);
-                      } else if (value == 'more') {
-                        _showUserActions(user);
-                      }
-                    },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'chat', child: Text('Abrir chat')),
-                      PopupMenuItem(value: 'more', child: Text('Mas acciones')),
-                    ],
-                  )
-                : const Icon(Icons.block, size: 20),
-            onTap: user.canStartConversation && !opening
-                ? () {
-                    if (widget.pickRecipient) {
-                      if (user.ciervoUserCode == null ||
-                          user.ciervoUserCode!.trim().isEmpty) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Esta persona aún no tiene CIERVO ID público.',
+          body: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              TextField(
+                controller: _controller,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _search(),
+                decoration: InputDecoration(
+                  hintText: 'Nombre, @usuario, CIERVO ID o teléfono',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.arrow_forward),
+                    onPressed: busy ? null : _search,
+                  ),
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Incluir otros países'),
+                value: state.includeOtherCountries,
+                onChanged: busy
+                    ? null
+                    : (value) => context.read<UserSearchBloc>().add(
+                        UserSearchSetCountries(value),
+                      ),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy ? null : _matchContacts,
+                icon: const Icon(Icons.contacts_outlined),
+                label: const Text('Buscar en mis contactos'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (busy) const LinearProgressIndicator(),
+              if (state.contactsPermissionDenied) ...[
+                const SizedBox(height: AppSpacing.md),
+                PermissionDeniedState(
+                  kind: AppPermissionKind.contacts,
+                  onRetry: _matchContacts,
+                ),
+              ] else if (state.errorMessage != null &&
+                  !state.isValidationHint) ...[
+                const SizedBox(height: AppSpacing.md),
+                CiervoErrorState(
+                  title: 'No pudimos buscar ahora',
+                  description: state.errorMessage!,
+                  onRetry: _search,
+                ),
+              ] else if (state.isValidationHint &&
+                  state.errorMessage != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  state.errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ] else if (!busy &&
+                  state.errorMessage == null &&
+                  results.isEmpty &&
+                  query.isEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Tus contactos Ciervo aparecen aquí. También puedes buscar o usar la agenda.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (!busy &&
+                  !state.contactsPermissionDenied &&
+                  state.errorMessage == null &&
+                  results.isEmpty &&
+                  query.length >= 2)
+                const Padding(
+                  padding: EdgeInsets.only(top: AppSpacing.xl),
+                  child: CiervoEmptyState(
+                    title: 'Sin resultados',
+                    description: 'No encontramos contactos con esa búsqueda.',
+                    icon: Icons.person_search_outlined,
+                  ),
+                ),
+              ...results.map((user) {
+                final opening =
+                    state.openingUserId == user.userId ||
+                    _openingChatId == user.userId;
+                final identity = DisplayFormatters.identityLine(
+                  username: user.username,
+                  displayName: user.fullName,
+                  ciervoId: user.ciervoUserCode,
+                );
+                final subtitle = [
+                  if (identity.isNotEmpty) identity,
+                  if (user.phoneMasked != null) user.phoneMasked,
+                  if (user.matchedByPhone) 'Contacto del teléfono',
+                  if (user.distanceLabel.isNotEmpty) user.distanceLabel,
+                  if (user.distanceKm == null && user.city != null) user.city,
+                  if (user.country != null) user.country,
+                ].join(' · ');
+                return ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundImage: user.photoUrl != null
+                        ? NetworkImage(user.photoUrl!)
+                        : null,
+                    child: user.photoUrl == null
+                        ? const Icon(Icons.person_outline)
+                        : null,
+                  ),
+                  title: Text(user.fullName),
+                  subtitle: subtitle.isEmpty
+                      ? const Text('Sin ubicación')
+                      : Text(subtitle),
+                  trailing: opening
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : user.canStartConversation
+                      ? PopupMenuButton<String>(
+                          onSelected: (value) {
+                            if (value == 'chat') {
+                              _openDirectChat(user);
+                            } else if (value == 'more') {
+                              _showUserActions(user, state.results);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'chat',
+                              child: Text('Abrir chat'),
                             ),
-                          ),
-                        );
-                        return;
-                      }
-                      Navigator.of(context).pop(user);
-                      return;
-                    }
-                    if (widget.selectMode) {
-                      Navigator.of(context).pop(user.userId);
-                      return;
-                    }
-                    _openDirectChat(user);
-                  }
-                : null,
-            onLongPress: user.canStartConversation && !widget.selectMode
-                ? () => _showUserActions(user)
-                : null,
-          );
-        }),
-      ],
-    ),
-  );
+                            PopupMenuItem(
+                              value: 'more',
+                              child: Text('Mas acciones'),
+                            ),
+                          ],
+                        )
+                      : user.canAddFriend
+                      ? IconButton(
+                          tooltip: 'Agregar amigo',
+                          onPressed: () => _addFriend(user),
+                          icon: const Icon(Icons.person_add_alt_1_outlined),
+                        )
+                      : const Icon(Icons.block, size: 20),
+                  onTap: opening
+                      ? null
+                      : () {
+                          if (widget.pickRecipient) {
+                            Navigator.of(context).pop(user);
+                            return;
+                          }
+                          if (widget.selectMode) {
+                            Navigator.of(context).pop(user.userId);
+                            return;
+                          }
+                          if (user.canStartConversation) {
+                            _openDirectChat(user);
+                          } else if (user.canAddFriend) {
+                            _addFriend(user);
+                          }
+                        },
+                  onLongPress: !widget.selectMode && !widget.pickRecipient
+                      ? () => _showUserActions(user, state.results)
+                      : null,
+                );
+              }),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

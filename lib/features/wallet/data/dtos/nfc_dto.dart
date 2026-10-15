@@ -111,6 +111,7 @@ class PhysicalNfcCardDto {
     required this.status,
     this.identifier,
     this.walletCardId,
+    this.purpose = 'Pass',
     this.childProfileId,
     this.childWalletCardId,
     this.createdAt,
@@ -128,6 +129,7 @@ class PhysicalNfcCardDto {
   final String label;
   final String status;
   final int? walletCardId;
+  final String purpose;
   final int? childProfileId;
   final int? childWalletCardId;
   final DateTime? createdAt;
@@ -148,6 +150,7 @@ class PhysicalNfcCardDto {
       label: '${json['label'] ?? 'Tarjeta CIERVO'}',
       status: status,
       walletCardId: _intOrNull(json['walletCardId']),
+      purpose: '${json['purpose'] ?? json['nfcPurpose'] ?? 'Pass'}',
       childProfileId: _intOrNull(json['childProfileId']),
       childWalletCardId: _intOrNull(json['childWalletCardId']),
       createdAt: _date(json['createdAt']),
@@ -169,6 +172,7 @@ class PhysicalNfcCardDto {
     label: label,
     status: status,
     walletCardId: walletCardId,
+    purpose: PhysicalNfcPurpose.fromApi(purpose),
     childProfileId: childProfileId,
     childWalletCardId: childWalletCardId,
     createdAt: createdAt,

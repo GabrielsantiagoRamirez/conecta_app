@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/di/service_locator.dart';
-import '../../../../core/errors/user_error_message.dart';
-import '../../../../core/experience/experience_mode_cubit.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -16,33 +16,38 @@ import '../../../place_detail/presentation/pages/place_detail_page.dart';
 import '../../domain/entities/favorite_business.dart';
 import '../../domain/entities/favorite_filters.dart';
 import '../../domain/repositories/favorites_repository.dart';
+import '../bloc/favorites_bloc.dart';
 import '../widgets/favorite_counts_badge.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 
-class FavoritesPage extends StatefulWidget {
+class FavoritesPage extends StatelessWidget {
   const FavoritesPage({super.key});
 
   @override
-  State<FavoritesPage> createState() => _FavoritesPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => FavoritesBloc(
+        getIt<FavoritesRepository>(),
+        getIt<BusinessCategoriesRepository>(),
+        getIt<LocationService>(),
+      )..add(const FavoritesStarted()),
+      child: const _FavoritesView(),
+    );
+  }
 }
 
-class _FavoritesPageState extends State<FavoritesPage> {
-  final _scrollController = ScrollController();
-  final _items = <FavoriteBusiness>[];
-  var _page = 1;
-  var _loading = true;
-  var _loadingMore = false;
-  var _hasMore = true;
-  String? _error;
+class _FavoritesView extends StatefulWidget {
+  const _FavoritesView();
 
-  FavoriteFilters _filters = const FavoriteFilters();
-  List<Map<String, dynamic>> _categories = const [];
+  @override
+  State<_FavoritesView> createState() => _FavoritesViewState();
+}
+
+class _FavoritesViewState extends State<_FavoritesView> {
+  final _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _loadCategories();
-    _load(reset: true);
     _scrollController.addListener(_maybeLoadMore);
   }
 
@@ -54,105 +59,31 @@ class _FavoritesPageState extends State<FavoritesPage> {
     super.dispose();
   }
 
-  Future<void> _loadCategories() async {
-    final result = await getIt<BusinessCategoriesRepository>().all();
-    result.when(
-      success: (categories) {
-        if (!mounted) return;
-        setState(() {
-          _categories = categories
-              .map((c) => {'id': c.id, 'name': c.name})
-              .toList();
-        });
-      },
-      failure: (_) {},
-    );
-  }
-
   void _maybeLoadMore() {
-    if (!_hasMore || _loading || _loadingMore) return;
+    final bloc = context.read<FavoritesBloc>();
+    final state = bloc.state;
+    if (!state.hasMore || state.isLoading || state.loadingMore) return;
     if (_scrollController.position.extentAfter < 420) {
-      _load();
+      bloc.add(const FavoritesLoadMore());
     }
   }
 
-  Future<void> _load({bool reset = false}) async {
-    if (reset) {
-      setState(() {
-        _page = 1;
-        _hasMore = true;
-        _loading = true;
-        _error = null;
-      });
-    } else {
-      setState(() => _loadingMore = true);
-    }
-
-    double? lat = _filters.nearLat;
-    double? lng = _filters.nearLng;
-    final wantsGeo =
-        _filters.radiusKm != null || _filters.sortBy == FavoriteSortBy.distance;
-    if (wantsGeo && (lat == null || lng == null)) {
-      try {
-        final location = await getIt<LocationService>().currentLocation();
-        lat = location.latitude;
-        lng = location.longitude;
-      } catch (_) {}
-    }
-
-    final filters = FavoriteFilters(
-      country: _filters.country,
-      city: _filters.city,
-      zone: _filters.zone,
-      categoryId: _filters.categoryId,
-      // Solo enviar ubicación si el usuario pide radio o orden por distancia.
-      nearLat: wantsGeo ? lat : null,
-      nearLng: wantsGeo ? lng : null,
-      radiusKm: _filters.radiusKm,
-      sortBy: _filters.sortBy,
-      page: _page,
-      pageSize: _filters.pageSize,
-    );
-
-    final result = await getIt<FavoritesRepository>().list(filters);
-    if (!mounted) return;
-    result.when(
-      success: (items) {
-        setState(() {
-          if (reset) _items.clear();
-          _items.addAll(_dedupe(items));
-          _hasMore = items.length >= filters.pageSize;
-          _page += 1;
-          _loading = false;
-          _loadingMore = false;
-        });
-      },
-      failure: (error) {
-        setState(() {
-          _error = UserErrorMessage.from(error);
-          _loading = false;
-          _loadingMore = false;
-        });
-      },
-    );
-  }
-
-  List<FavoriteBusiness> _dedupe(List<FavoriteBusiness> incoming) {
-    final existing = _items.map((item) => item.businessId).toSet();
-    return incoming.where((item) => existing.add(item.businessId)).toList();
-  }
-
-  Future<void> _openFilters() async {
+  Future<void> _openFilters(FavoritesState state) async {
     final countryController = TextEditingController(
-      text: _filters.country ?? '',
+      text: state.filters.country ?? '',
     );
-    final cityController = TextEditingController(text: _filters.city ?? '');
-    final zoneController = TextEditingController(text: _filters.zone ?? '');
+    final cityController = TextEditingController(
+      text: state.filters.city ?? '',
+    );
+    final zoneController = TextEditingController(
+      text: state.filters.zone ?? '',
+    );
     final radiusController = TextEditingController(
-      text: _filters.radiusKm?.toString() ?? '',
+      text: state.filters.radiusKm?.toString() ?? '',
     );
-    var sortBy = _filters.sortBy;
-    int? categoryId = _filters.categoryId;
+    var sortBy = state.filters.sortBy;
+    int? categoryId = state.filters.categoryId;
+    final categories = state.categories;
 
     final applied = await showModalBottomSheet<bool>(
       context: context,
@@ -202,10 +133,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     value: null,
                     child: Text('Todas'),
                   ),
-                  ..._categories.map(
-                    (c) => DropdownMenuItem<int?>(
-                      value: c['id'] as int,
-                      child: Text('${c['name']}'),
+                  ...categories.map(
+                    (category) => DropdownMenuItem<int?>(
+                      value: category.id,
+                      child: Text(category.name),
                     ),
                   ),
                 ],
@@ -239,17 +170,18 @@ class _FavoritesPageState extends State<FavoritesPage> {
     );
 
     if (applied != true || !mounted) return;
-    setState(() {
-      _filters = FavoriteFilters(
-        country: _emptyToNull(countryController.text),
-        city: _emptyToNull(cityController.text),
-        zone: _emptyToNull(zoneController.text),
-        categoryId: categoryId,
-        radiusKm: double.tryParse(radiusController.text.trim()),
-        sortBy: sortBy,
-      );
-    });
-    await _load(reset: true);
+    context.read<FavoritesBloc>().add(
+      FavoritesApplyFilters(
+        FavoriteFilters(
+          country: _emptyToNull(countryController.text),
+          city: _emptyToNull(cityController.text),
+          zone: _emptyToNull(zoneController.text),
+          categoryId: categoryId,
+          radiusKm: double.tryParse(radiusController.text.trim()),
+          sortBy: sortBy,
+        ),
+      ),
+    );
   }
 
   String? _emptyToNull(String value) {
@@ -257,40 +189,54 @@ class _FavoritesPageState extends State<FavoritesPage> {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Mis favoritos'),
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.filter_list),
-          tooltip: 'Filtros',
-          onPressed: _openFilters,
-        ),
-      ],
-    ),
-    body: RefreshIndicator(
-      onRefresh: () => _load(reset: true),
-      color: AppColors.primary,
-      child: _body(),
-    ),
-  );
+  Future<void> _refresh() async {
+    final bloc = context.read<FavoritesBloc>();
+    final serial = bloc.state.loadSerial;
+    bloc.add(const FavoritesRefresh());
+    await bloc.stream.firstWhere((next) => next.loadSerial != serial);
+  }
 
-  Widget _body() {
-    if (_loading) return const CiervoLoadingState(itemCount: 4);
-    if (_error != null && _items.isEmpty) {
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<FavoritesBloc, FavoritesState>(
+      builder: (context, state) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Mis favoritos'),
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.filter_list),
+              tooltip: 'Filtros',
+              onPressed: () => _openFilters(state),
+            ),
+          ],
+        ),
+        body: RefreshIndicator(
+          onRefresh: _refresh,
+          color: AppColors.primary,
+          child: _body(state),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(FavoritesState state) {
+    if (state.isLoading || state.status == FavoritesStatus.initial) {
+      return const CiervoLoadingState(itemCount: 4);
+    }
+    if (state.errorMessage != null && state.items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
           CiervoErrorState(
             title: 'No pudimos cargar tus favoritos',
-            description: _error!,
-            onRetry: () => _load(reset: true),
+            description: state.errorMessage!,
+            onRetry: () =>
+                context.read<FavoritesBloc>().add(const FavoritesRefresh()),
           ),
         ],
       );
     }
-    if (_items.isEmpty) {
+    if (state.items.isEmpty) {
       return ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: const [
@@ -305,10 +251,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
     return ListView.separated(
       controller: _scrollController,
       padding: const EdgeInsets.all(AppSpacing.lg),
-      itemCount: _items.length + (_loadingMore ? 1 : 0),
+      itemCount: state.items.length + (state.loadingMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.md),
       itemBuilder: (context, index) {
-        if (index >= _items.length) {
+        if (index >= state.items.length) {
           return const Padding(
             padding: EdgeInsets.all(AppSpacing.md),
             child: Center(
@@ -316,13 +262,13 @@ class _FavoritesPageState extends State<FavoritesPage> {
             ),
           );
         }
-        final favorite = _items[index];
+        final favorite = state.items[index];
         final place = _placeFrom(favorite);
         return Stack(
           children: [
             HomePlaceCard(
               place: place,
-              mode: context.watch<ExperienceModeCubit>().state.mode,
+              mode: context.watch<ExperienceModeBloc>().state.mode,
               isFavorite: true,
               onTap: () async {
                 await Navigator.of(context).push(
@@ -330,7 +276,9 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     builder: (_) => PlaceDetailPage(place: place),
                   ),
                 );
-                if (mounted) _load(reset: true);
+                if (context.mounted) {
+                  context.read<FavoritesBloc>().add(const FavoritesRefresh());
+                }
               },
             ),
             Positioned(

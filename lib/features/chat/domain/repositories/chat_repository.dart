@@ -4,7 +4,7 @@ import '../entities/chat_conversation.dart';
 import '../entities/chat_message.dart';
 
 abstract interface class ChatRepository {
-  Future<Result<List<ChatConversation>>> conversations();
+  Future<Result<List<ChatConversation>>> conversations({String? folder});
   Future<Result<ChatConversation>> conversation(String id);
   Future<Result<List<ChatMessage>>> messages(
     String id, {
@@ -29,12 +29,20 @@ abstract interface class ChatRepository {
     required String targetConversationId,
     String? comment,
   });
-  Future<Result<ChatMessage>> sendText(String id, String body);
+  Future<Result<ChatMessage>> sendText(
+    String id,
+    String body, {
+    String? replyToMessageId,
+  });
   Future<Result<ChatMessage>> sendMedia(
     String id,
     String path,
-    String fileName,
-  );
+    String fileName, {
+    String? type,
+    int? durationSeconds,
+    String? replyToMessageId,
+    String? body,
+  });
   Future<Result<ChatMessage>> sendTypedMessage(
     String id, {
     required String messageType,
@@ -45,6 +53,7 @@ abstract interface class ChatRepository {
     String? thumbnailUrl,
     String? storagePath,
     String? mediaType,
+    String? replyToMessageId,
   });
   Future<Result<ChatMessage>> shareMovie({
     required String movieId,
@@ -55,4 +64,32 @@ abstract interface class ChatRepository {
   });
   Future<Result<List<ChatButton>>> buttons();
   Future<Result<void>> markAsRead(String id);
+  Future<Result<void>> reportConversation({
+    required String conversationId,
+    required String reason,
+    String? description,
+  });
+  Future<Result<void>> shareCommerce({
+    required int targetUserId,
+    required int businessId,
+    String? message,
+    String? conversationId,
+  });
+  Future<Result<void>> shareQr({
+    required int targetUserId,
+    required String qrPayload,
+    String? message,
+    String? conversationId,
+  });
+  Future<Result<void>> sharePaymentRequest({
+    required int targetUserId,
+    required String paymentRequestId,
+    String? message,
+    String? conversationId,
+  });
+  Future<Result<void>> toggleReaction({
+    required String conversationId,
+    required String messageId,
+    required String emoji,
+  });
 }
