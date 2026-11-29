@@ -319,18 +319,18 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                 const SizedBox(height: AppSpacing.md),
                                 _CurrentCountry(countryCode: state.countryCode),
                                 const SizedBox(height: AppSpacing.md),
-                                CiervoButton(
-                                  label: 'Tickets y eventos',
-                                  icon: Icons.confirmation_number_outlined,
-                                  onPressed: () => context.push('/tickets'),
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                CiervoButton(
-                                  label: 'Marketplace',
-                                  icon: Icons.storefront_outlined,
-                                  variant: CiervoButtonVariant.secondary,
-                                  onPressed: () => context.push('/marketplace'),
-                                ),
+                                //CiervoButton(
+                                //  label: 'Tickets y eventos',
+                                //  icon: Icons.confirmation_number_outlined,
+                                //  onPressed: () => context.push('/tickets'),
+                                //),
+                                //const SizedBox(height: AppSpacing.sm),
+                                //CiervoButton(
+                                //  label: 'Marketplace',
+                                //  icon: Icons.storefront_outlined,
+                                //  variant: CiervoButtonVariant.secondary,
+                                //  onPressed: () => context.push('/marketplace'),
+                                //),
                                 const SizedBox(height: AppSpacing.md),
                                 CiervoAiHomeCard(city: state.city),
                                 if (shouldShowPermission) ...[
