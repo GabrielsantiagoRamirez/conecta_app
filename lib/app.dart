@@ -14,6 +14,7 @@ import 'core/notifications/notifications_sync.dart';
 import 'core/notifications/notification_events_listener.dart';
 import 'core/session/session_manager.dart';
 import 'core/session/session_state.dart';
+import 'core/sync/smart_sync_engine.dart';
 import 'core/theme/app_theme.dart';
 import 'core/utils/keyboard_utils.dart';
 import 'features/auth/presentation/pages/splash_page.dart';
@@ -42,6 +43,9 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final sync = getIt<SmartSyncEngine>();
+    unawaited(sync.restore());
+    sync.setForeground(true);
     _sessionManager = getIt<SessionManager>();
     _badgesBloc = getIt<NotificationBadgesBloc>();
     getIt<CiervoPushService>().bindNavigator(rootNavigatorKey);
@@ -68,6 +72,7 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
     _sessionSubscription.cancel();
     _notificationsSyncSubscription?.cancel();
     stopNotificationEventsListener();
+    getIt<SmartSyncEngine>().setForeground(false);
     super.dispose();
   }
 
@@ -105,12 +110,14 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
     // `inactive` ocurre al abrir el teclado o un diálogo. Cortar SSE / pedir
     // permisos ahí reconstruye la app y parece que "parpadea" en cualquier vista.
     if (state == AppLifecycleState.resumed) {
+      getIt<SmartSyncEngine>().setForeground(true);
       if (_sessionManager.state.status == SessionStatus.authenticated) {
         startNotificationEventsListener();
       }
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      getIt<SmartSyncEngine>().setForeground(false);
       stopNotificationEventsListener();
     }
   }

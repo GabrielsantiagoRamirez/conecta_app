@@ -1042,7 +1042,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
       await _firebaseAuth.sendEmailVerification();
       if (isClosed) return false;
       markEmailVerificationSent();
-      return _registerProfile(
+      return await _registerProfile(
         firstName: firstName,
         lastName: lastName,
         email: email,
@@ -1233,7 +1233,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
         email: trimmedEmail,
       );
       if (isClosed) return false;
-      return result.when(
+      return await result.when(
         success: (session) {
           emit(
             state.copyWith(
@@ -1305,7 +1305,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
         email: email.trim(),
       );
       if (isClosed) return false;
-      return result.when(
+      return await result.when(
         success: (session) async {
           emit(
             state.copyWith(
@@ -1338,9 +1338,9 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
           }
           if (_isNotRegistered(error)) {
             final user = _firebaseAuth.currentUser;
-            final parts = (user?.displayName ?? '')
-                .trim()
-                .split(RegExp(r'\s+'));
+            final parts = (user?.displayName ?? '').trim().split(
+              RegExp(r'\s+'),
+            );
             _emitNeedsRegistration(
               emit,
               googleMode: false,
@@ -1418,7 +1418,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
         countryCode: state.countryCode,
       );
       if (isClosed) return false;
-      return result.when(
+      return await result.when(
         success: (_) {
           emit(state.copyWith(status: FirebaseAuthStatus.success));
           return true;

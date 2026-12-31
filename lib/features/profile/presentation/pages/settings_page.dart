@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/config/ciervo_legal_urls.dart';
+import '../../../../core/di/service_locator.dart';
+import '../../../../core/sync/smart_sync_engine.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../legal/presentation/pages/legal_privacy_page.dart';
@@ -34,6 +36,7 @@ class SettingsPage extends StatelessWidget {
                   ),
                 ),
               ),
+              const _SmartSyncSettings(),
               _tile(
                 context,
                 icon: Icons.notifications_outlined,
@@ -94,6 +97,59 @@ class SettingsPage extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _SmartSyncSettings extends StatelessWidget {
+  const _SmartSyncSettings();
+
+  static const _labels = {
+    SmartSyncMode.automatic: 'Automático',
+    SmartSyncMode.fast: 'Rápido',
+    SmartSyncMode.slow: 'Lento',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final engine = getIt<SmartSyncEngine>();
+    return AnimatedBuilder(
+      animation: engine,
+      builder: (context, _) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.sync),
+        title: const Text('Actualización inteligente'),
+        subtitle: Text(_labels[engine.mode]!),
+        onTap: () async {
+          final selected = await showDialog<SmartSyncMode>(
+            context: context,
+            builder: (dialogContext) => SimpleDialog(
+              title: const Text('Frecuencia de actualización'),
+              children: [
+                for (final mode in SmartSyncMode.values)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(dialogContext, mode),
+                    child: Text(
+                      '${_labels[mode]} ${engine.mode == mode ? '✓' : ''}',
+                    ),
+                  ),
+              ],
+            ),
+          );
+          if (selected == null) return;
+          try {
+            await engine.setMode(selected);
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('No se pudo guardar la preferencia.'),
+                ),
+              );
+            }
+          }
+        },
+      ),
+    );
+  }
 }
 
 class HelpPage extends StatelessWidget {

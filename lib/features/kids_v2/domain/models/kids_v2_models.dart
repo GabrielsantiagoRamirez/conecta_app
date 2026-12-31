@@ -264,9 +264,7 @@ class KidsCommerceItem {
   final bool requiresReservation;
 
   factory KidsCommerceItem.fromJson(Json json) => KidsCommerceItem(
-    commerceId: integer(
-      json['commerceId'] ?? json['businessId'] ?? json['id'],
-    ),
+    commerceId: integer(json['commerceId'] ?? json['businessId'] ?? json['id']),
     name: json['name']?.toString() ?? json['displayName']?.toString() ?? '',
     city: json['city']?.toString(),
     categoryId: (json['categoryId'] as num?)?.toInt(),
@@ -418,7 +416,9 @@ class ShieldDecision {
 
   bool get authorized => allowed;
   bool get requiresParentApproval => requiresApproval;
-  bool get canRequest => canRequestOverride ?? (allowed && !lockSecurity);
+  bool get canRequest =>
+      (canRequestOverride ?? (allowed || requiresApproval)) &&
+      !isCriticalRejection;
   bool get rejected => !canRequest;
   bool get isCriticalRejection {
     final code = errorCode?.toUpperCase() ?? '';
@@ -451,7 +451,7 @@ class ShieldDecision {
           json['requiresApproval'] == true,
       canRequestOverride: json.containsKey('canRequest')
           ? json['canRequest'] == true
-          : (authorized && json['lockSecurity'] != true),
+          : null,
       ruleMatched: json['ruleMatched']?.toString(),
       reason: json['reason']?.toString() ?? json['uiMessage']?.toString(),
       displayMessage:
@@ -669,13 +669,12 @@ class PaymentRequest {
       requesterUserId: integer(json['requesterUserId']),
       payerUserId: integer(json['payerUserId']),
       targetUserId: (json['targetUserId'] as num?)?.toInt(),
-      businessId: json['businessId'] == null &&
+      businessId:
+          json['businessId'] == null &&
               json['commerceId'] == null &&
               merchant['id'] == null
           ? null
-          : integer(
-              json['businessId'] ?? json['commerceId'] ?? merchant['id'],
-            ),
+          : integer(json['businessId'] ?? json['commerceId'] ?? merchant['id']),
       amount: number(json['amount']),
       currency: json['currency']?.toString() ?? '',
       description: json['description']?.toString(),
@@ -693,8 +692,7 @@ class PaymentRequest {
           json['parentName']?.toString() ??
           json['guardianName']?.toString(),
       idempotencyKey: json['idempotencyKey']?.toString() ?? '',
-      createdAt:
-          utcDateOrNull(json['createdAt']) ?? DateTime.now().toUtc(),
+      createdAt: utcDateOrNull(json['createdAt']) ?? DateTime.now().toUtc(),
       expiresAt: utcDateOrNull(json['expiresAt']),
       receipt: json['receipt'] == null ? null : jsonMap(json['receipt']),
       checkoutUrl: json['checkoutUrl']?.toString(),

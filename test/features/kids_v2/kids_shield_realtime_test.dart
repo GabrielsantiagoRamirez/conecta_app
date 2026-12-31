@@ -10,28 +10,31 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Kids Shield', () {
-    test('registra exactamente un intento cuando Shield rechaza', () async {
-      final repository = _FakeKidsRepository(
-        shield: const ShieldDecision(
-          allowed: false,
-          requiresApproval: false,
-          ruleMatched: 'GEOFENCE',
-          reason: 'Fuera de zona',
-        ),
-      );
+    test(
+      'no duplica el intento registrado por el backend al rechazar',
+      () async {
+        final repository = _FakeKidsRepository(
+          shield: const ShieldDecision(
+            allowed: false,
+            requiresApproval: false,
+            ruleMatched: 'GEOFENCE',
+            reason: 'Fuera de zona',
+          ),
+        );
 
-      final result = await KidsShieldController(repository).validate('pay-1');
+        final result = await KidsShieldController(repository).validate('pay-1');
 
-      expect(repository.securityAttempts, hasLength(1));
-      result.when(
-        success: (state) {
-          expect(state.rejected, isTrue);
-          expect(state.attemptRegistered, isTrue);
-          expect(state.decision.ruleMatched, 'GEOFENCE');
-        },
-        failure: (error) => fail('$error'),
-      );
-    });
+        expect(repository.securityAttempts, isEmpty);
+        result.when(
+          success: (state) {
+            expect(state.rejected, isTrue);
+            expect(state.attemptRegistered, isFalse);
+            expect(state.decision.ruleMatched, 'GEOFENCE');
+          },
+          failure: (error) => fail('$error'),
+        );
+      },
+    );
 
     test('no registra intento si requiere aprobación', () async {
       final repository = _FakeKidsRepository(
@@ -52,7 +55,7 @@ void main() {
     });
 
     test(
-      'preview AGE_RESTRICTED registra intento y bloquea solicitar',
+      'preview AGE_RESTRICTED bloquea sin duplicar el intento del backend',
       () async {
         final repository = _FakeKidsRepository(
           shield: const ShieldDecision(
@@ -72,7 +75,7 @@ void main() {
               longitude: -74.21,
             );
 
-        expect(repository.securityAttempts, hasLength(1));
+        expect(repository.securityAttempts, isEmpty);
         result.when(
           success: (state) {
             expect(state.rejected, isTrue);

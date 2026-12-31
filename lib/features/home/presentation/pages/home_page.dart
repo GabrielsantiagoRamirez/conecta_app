@@ -15,6 +15,7 @@ import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/geo/geo_repository.dart';
 import '../../../../core/location/location_service.dart';
 import '../../../../core/sync/home_feed_refresh.dart';
+import '../../../../core/sync/smart_sync_engine.dart';
 import '../../../../core/location/location_permission_status.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/theme/app_text_styles.dart';
@@ -109,7 +110,7 @@ class _HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   late final SelectedKidContext _kidContext;
-  Timer? _autoRefreshTimer;
+  VoidCallback? _unsubscribeSync;
   final _scrollController = ScrollController();
   final _searchSectionKey = GlobalKey();
   bool _appResumed = true;
@@ -120,11 +121,17 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _kidContext = getIt<SelectedKidContext>();
     _kidContext.addListener(_onKidModeChanged);
-    _autoRefreshTimer = Timer.periodic(const Duration(minutes: 3), (_) {
-      if (!_appResumed || !mounted || ModalRoute.of(context)?.isCurrent != true)
-        return;
-      _refreshFeedSections();
-    });
+    _unsubscribeSync = getIt<SmartSyncEngine>().subscribe(
+      SyncTopic.discovery,
+      () {
+        if (!_appResumed ||
+            !mounted ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          return;
+        }
+        _refreshFeedSections();
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await EntryPermissionsPrompt.showIfNeeded(context);
@@ -138,7 +145,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _autoRefreshTimer?.cancel();
+    _unsubscribeSync?.call();
     _kidContext.removeListener(_onKidModeChanged);
     _scrollController.dispose();
     super.dispose();

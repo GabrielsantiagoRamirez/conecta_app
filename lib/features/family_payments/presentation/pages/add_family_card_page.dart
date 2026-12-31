@@ -477,7 +477,12 @@ class _AddFamilyCardViewState extends State<_AddFamilyCardView> {
                 const SizedBox(height: AppSpacing.md),
                 DropdownButtonFormField<String>(
                   key: ValueKey('doc-$_countryCode-$_identificationType'),
-                  initialValue: _identificationType,
+                  initialValue:
+                      CountryRegistration.adultDocumentOptions(
+                        _countryCode,
+                      ).any((option) => option.code == _identificationType)
+                      ? _identificationType
+                      : null,
                   decoration: const InputDecoration(
                     labelText: 'Tipo de documento',
                     prefixIcon: Icon(Icons.badge_outlined),

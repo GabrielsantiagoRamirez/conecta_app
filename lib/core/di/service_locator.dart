@@ -11,6 +11,7 @@ import '../network/network_client.dart';
 import '../permissions/app_permission_service.dart';
 import '../session/session_manager.dart';
 import '../storage/secure_storage.dart';
+import '../sync/smart_sync_engine.dart';
 import '../version/app_version_service.dart';
 import '../auth/auth_bootstrap_service.dart';
 import '../auth/auth_pending_registration_store.dart';
@@ -167,6 +168,9 @@ Future<void> configureDependencies() async {
           aOptions: AndroidOptions(encryptedSharedPreferences: true),
         ),
       ),
+    )
+    ..registerLazySingleton<SmartSyncEngine>(
+      () => SmartSyncEngine(getIt<SecureStorage>()),
     )
     ..registerLazySingleton<SessionManager>(
       () => SessionManager(getIt<SecureStorage>()),

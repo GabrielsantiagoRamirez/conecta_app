@@ -9,6 +9,7 @@ import '../di/service_locator.dart';
 import '../session/auth_token_claims.dart';
 import '../session/session_manager.dart';
 import '../storage/secure_storage.dart';
+import '../sync/smart_sync_engine.dart';
 import '../../features/memberships/presentation/bloc/membership_bloc.dart';
 import 'notifications_sync.dart';
 
@@ -140,6 +141,15 @@ class NotificationEventsListener {
             }
             final eventType =
                 '${notification['eventType'] ?? notification['type'] ?? notification['category'] ?? ''}';
+            final normalized = eventType.toLowerCase();
+            if (normalized.startsWith('promotion.') ||
+                normalized.startsWith('business.') ||
+                normalized.startsWith('campaign.') ||
+                normalized.startsWith('discovery.')) {
+              if (getIt.isRegistered<SmartSyncEngine>()) {
+                getIt<SmartSyncEngine>().signal(SyncTopic.discovery);
+              }
+            }
             if (eventType.toLowerCase().startsWith('membership.')) {
               getIt<MembershipBloc>().add(MembershipLoadFresh());
             }

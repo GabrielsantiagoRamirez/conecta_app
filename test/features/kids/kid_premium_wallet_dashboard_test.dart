@@ -39,6 +39,8 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
+
     expect(find.text('MI WALLET'), findsOneWidget);
     expect(find.text('Pindunk'), findsOneWidget);
     expect(find.text('CIERVO SHIELD ACTIVO'), findsOneWidget);
