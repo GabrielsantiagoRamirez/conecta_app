@@ -7,7 +7,7 @@ import '../../../../core/theme/app_spacing.dart';
 import '../../../../shared/widgets/ciervo_button.dart';
 import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
-import '../../../business_point/presentation/pages/business_point_charge_page.dart';
+// import '../../../business_point/presentation/pages/business_point_charge_page.dart';
 import '../../../staff_orders/presentation/staff_orders_page.dart';
 import '../../domain/entities/staff_scanner_models.dart';
 import '../bloc/staff_scanner_bloc.dart';
@@ -74,15 +74,15 @@ class _StaffScannerHomePageState extends State<StaffScannerHomePage> {
                     icon: Icons.qr_code_scanner,
                     onPressed: _openScanner,
                   ),
-                  if (permissions.businessId != null) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    CiervoButton(
-                      label: 'Datáfono Point',
-                      icon: Icons.point_of_sale,
-                      variant: CiervoButtonVariant.secondary,
-                      onPressed: _openPoint,
-                    ),
-                  ],
+                  // if (permissions.businessId != null) ...[
+                  // const SizedBox(height: AppSpacing.sm),
+                  // CiervoButton(
+                  // label: 'Datáfono Point',
+                  // icon: Icons.point_of_sale,
+                  // variant: CiervoButtonVariant.secondary,
+                  // onPressed: _openPoint,
+                  // ),
+                  // ],
                   if (permissions.canViewOrders &&
                       permissions.businessId != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -129,15 +129,15 @@ class _StaffScannerHomePageState extends State<StaffScannerHomePage> {
     );
   }
 
-  Future<void> _openPoint() async {
-    final businessId = widget.permissions.businessId;
-    if (businessId == null) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => BusinessPointChargePage(businessId: businessId),
-      ),
-    );
-  }
+  // Future<void> _openPoint() async {
+  // final businessId = widget.permissions.businessId;
+  // if (businessId == null) return;
+  // await Navigator.of(context).push<void>(
+  // MaterialPageRoute<void>(
+  // builder: (_) => BusinessPointChargePage(businessId: businessId),
+  // ),
+  // );
+  // }
 
   Future<void> _openScanner() async {
     await Navigator.of(context).push<void>(

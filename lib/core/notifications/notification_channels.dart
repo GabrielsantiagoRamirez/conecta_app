@@ -129,7 +129,7 @@ abstract final class CiervoNotificationChannels {
       channel(
         sistema,
         'Sistema',
-        'Actualizaciones de CIERVO CLUB',
+        'Actualizaciones de Trans Conecta',
         importance: Importance.defaultImportance,
       ),
       channel(
@@ -167,6 +167,6 @@ abstract final class CiervoNotificationChannels {
     recompensas => 'Puntos e insignias',
     seguridad => 'Alertas de cuenta',
     alerts => 'Avisos con sonido Ciervo',
-    _ => 'Actualizaciones de CIERVO CLUB',
+    _ => 'Actualizaciones de Trans Conecta',
   };
 }

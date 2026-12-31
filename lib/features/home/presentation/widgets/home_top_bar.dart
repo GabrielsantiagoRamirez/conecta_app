@@ -29,10 +29,10 @@ class HomeTopBar extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Text('CIERVO', style: AppTextStyles.title),
+            const Text('Trans Conecta', style: AppTextStyles.title),
             const Spacer(),
             IconButton(
-              tooltip: 'Ciervo AI',
+              tooltip: 'Trans Conecta AI',
               onPressed: onOpenAi,
               icon: const Icon(Icons.auto_awesome),
             ),
@@ -118,7 +118,7 @@ class _Segment extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: selected
               ? const LinearGradient(
-                  colors: [AppColors.primaryHigh, AppColors.goldDark],
+                  colors: [AppColors.primaryHigh, AppColors.primary],
                 )
               : null,
           borderRadius: AppRadii.control,
@@ -129,7 +129,7 @@ class _Segment extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: selected ? AppColors.dayText : AppColors.goldDark,
+              color: selected ? AppColors.dayText : AppColors.primary,
             ),
             const SizedBox(width: 4),
             Text(

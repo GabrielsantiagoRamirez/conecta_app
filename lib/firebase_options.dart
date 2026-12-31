@@ -18,19 +18,19 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyCUOhcLeB1so8jWnZL3rC-qLAmcjmgKaAM',
-    appId: '1:613568140358:android:c9ee0545900befc2916647',
-    messagingSenderId: '613568140358',
-    projectId: 'ciervoclub-70a3c',
-    storageBucket: 'ciervoclub-70a3c.firebasestorage.app',
+    apiKey: 'AIzaSyAUtVD8Zt2DFUpl8cFzEtTTh6jxfW6y86c',
+    appId: '1:420721280337:android:f3b3e479cc758b97e97f70',
+    messagingSenderId: '420721280337',
+    projectId: 'uplipay-ubitt',
+    storageBucket: 'uplipay-ubitt.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyCUOhcLeB1so8jWnZL3rC-qLAmcjmgKaAM',
-    appId: '1:613568140358:android:c9ee0545900befc2916647',
-    messagingSenderId: '613568140358',
-    projectId: 'ciervoclub-70a3c',
-    storageBucket: 'ciervoclub-70a3c.firebasestorage.app',
+    apiKey: 'AIzaSyAUtVD8Zt2DFUpl8cFzEtTTh6jxfW6y86c',
+    appId: '1:420721280337:ios:f3b3e479cc758b97e97f70',
+    messagingSenderId: '420721280337',
+    projectId: 'uplipay-ubitt',
+    storageBucket: 'uplipay-ubitt.firebasestorage.app',
     iosBundleId: 'com.company.ciervoclub',
   );
 }

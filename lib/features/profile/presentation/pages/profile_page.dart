@@ -1,3 +1,10 @@
+import '../../../favorites/presentation/pages/favorites_page.dart';
+import '../../../delivery/presentation/pages/customer_orders_page.dart';
+import '../../../../shared/widgets/ciervo_user_id_badge.dart';
+import '../../../../core/experience/operational_session_id.dart';
+import '../../../../core/experience/experience_mode_bloc.dart';
+import '../../../../app/app_router.dart';
+import 'package:go_router/go_router.dart';
 // ignore_for_file: unused_element_parameter
 
 import 'dart:io';
@@ -5,14 +12,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../app/app_router.dart';
 import '../../../../core/di/service_locator.dart';
+import '../../../../core/network/network_client.dart';
 import '../../../../core/kids/selected_kid_context.dart';
 import '../../../../shared/widgets/kids_mode_banner.dart';
-import '../../../../core/experience/experience_mode_bloc.dart';
-import '../../../../core/experience/operational_session_id.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/display_formatters.dart';
 import '../../../../core/utils/input_validators.dart';
@@ -21,22 +25,21 @@ import '../../../../shared/widgets/ciervo_card.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../../../shared/widgets/ciervo_user_id_badge.dart';
 import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
-import '../../../kids/presentation/pages/kids_page.dart';
-import '../../../memberships/presentation/pages/membership_page.dart';
+// import '../../../kids/presentation/pages/kids_page.dart';
+// import '../../../memberships/presentation/pages/membership_page.dart';
 import '../../../kyc/presentation/pages/kyc_page.dart';
-import '../../../family_payments/presentation/pages/parent_payment_history_page.dart';
+// import '../../../family_payments/presentation/pages/parent_payment_history_page.dart';
 import '../../../universal_nfc/presentation/pages/payment_methods_page.dart';
-import '../../../wallet/presentation/pages/nfc_physical_cards_page.dart';
-import '../../../cashback/presentation/pages/cashback_page.dart';
-import '../../../qr_wallet/presentation/pages/qr_wallet_page.dart';
-import '../../../delivery/presentation/pages/delivery_page.dart';
-import '../../../delivery/presentation/pages/customer_orders_page.dart';
-import '../../../bonuses/presentation/pages/bonuses_pages.dart';
-import '../../../favorites/presentation/pages/favorites_page.dart';
+import '../../../trans_conecta_pay/nfc_cards_page.dart';
+import '../../../trans_conecta_pay/nfc_cards_repository.dart';
+// import '../../../wallet/presentation/pages/nfc_physical_cards_page.dart';
+// import '../../../cashback/presentation/pages/cashback_page.dart';
+// import '../../../qr_wallet/presentation/pages/qr_wallet_page.dart';
+// import '../../../delivery/presentation/pages/delivery_page.dart';
+// import '../../../bonuses/presentation/pages/bonuses_pages.dart';
 import '../widgets/profile_photo_image.dart';
 import '../../domain/entities/user_profile.dart';
 import '../../domain/repositories/profile_repository.dart';
@@ -159,12 +162,12 @@ class _ProfileContent extends StatelessWidget {
         const SizedBox(height: AppSpacing.lg),
         _CompleteProfileBanner(profile: profile),
         const SizedBox(height: AppSpacing.lg),
-        _FamilyCard(
-          onTap: () => Navigator.of(
-            context,
-          ).push(MaterialPageRoute<void>(builder: (_) => const KidsPage())),
-        ),
-        const SizedBox(height: AppSpacing.lg),
+        // _FamilyCard(
+        // onTap: () => Navigator.of(
+        // context,
+        // ).push(MaterialPageRoute<void>(builder: (_) => const KidsPage())),
+        // ),
+        // const SizedBox(height: AppSpacing.lg),
         _AccountActions(profile: profile),
         const SizedBox(height: AppSpacing.lg),
         CiervoButton(
@@ -183,52 +186,52 @@ class _ProfileContent extends StatelessWidget {
   }
 }
 
-class _FamilyCard extends StatelessWidget {
-  const _FamilyCard({required this.onTap});
+// class _FamilyCard extends StatelessWidget {
+// const _FamilyCard({required this.onTap});
 
-  final VoidCallback onTap;
+// final VoidCallback onTap;
 
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return CiervoCard(
-      padding: EdgeInsets.zero,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: colors.primaryContainer,
-                child: Icon(
-                  Icons.family_restroom,
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ciervo Kids / Familia',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    SizedBox(height: AppSpacing.xxs),
-                    Text('Perfiles Kids, permisos y control parental.'),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
+// @override
+// Widget build(BuildContext context) {
+// final colors = Theme.of(context).colorScheme;
+// return CiervoCard(
+// padding: EdgeInsets.zero,
+// child: InkWell(
+// borderRadius: BorderRadius.circular(16),
+// onTap: onTap,
+// child: Padding(
+// padding: const EdgeInsets.all(AppSpacing.md),
+// child: Row(
+// children: [
+// CircleAvatar(
+// backgroundColor: colors.primaryContainer,
+// child: Icon(
+// Icons.family_restroom,
+// color: colors.onPrimaryContainer,
+// ),
+// ),
+// const SizedBox(width: AppSpacing.md),
+// const Expanded(
+// child: Column(
+// crossAxisAlignment: CrossAxisAlignment.start,
+// children: [
+// Text(
+// 'Ciervo Kids / Familia',
+// style: TextStyle(fontWeight: FontWeight.w700),
+// ),
+// SizedBox(height: AppSpacing.xxs),
+// Text('Perfiles Kids, permisos y control parental.'),
+// ],
+// ),
+// ),
+// const Icon(Icons.chevron_right),
+// ],
+// ),
+// ),
+// ),
+// );
+// }
+// }
 
 class _ProfileHeader extends StatefulWidget {
   const _ProfileHeader({
@@ -237,9 +240,10 @@ class _ProfileHeader extends StatefulWidget {
     this.loadingCiervoId = false,
   });
 
-  final UserProfile profile;
   final String? ciervoUserCode;
   final bool loadingCiervoId;
+
+  final UserProfile profile;
 
   @override
   State<_ProfileHeader> createState() => _ProfileHeaderState();
@@ -404,7 +408,10 @@ class _ProfileHeaderState extends State<_ProfileHeader> {
                         band: profile.operationalBand,
                         mode: mode,
                       ),
-                      label: raw,
+                      label: raw.replaceFirst(
+                        RegExp(r'^CIERVO(?=-|\s|$)', caseSensitive: false),
+                        'Conecta',
+                      ),
                     );
                   },
                 ),
@@ -484,7 +491,7 @@ class _ProfileCiervoIdChip extends StatelessWidget {
             color: Theme.of(context).colorScheme.primary,
           ),
         ),
-        label: const Text('Obteniendo CIERVO ID...'),
+        label: const Text('Obteniendo Conecta ID...'),
         visualDensity: VisualDensity.compact,
       );
     }
@@ -493,16 +500,17 @@ class _ProfileCiervoIdChip extends StatelessWidget {
     if (resolved != null && resolved.isNotEmpty) {
       return ActionChip(
         avatar: const Icon(Icons.badge_outlined, size: 18),
-        label: SelectionArea(
-          child: Text(
-            resolved,
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
-            ),
+        label: Text(
+          resolved.replaceFirst(
+            RegExp(r'^CIERVO(?=-|\s|$)', caseSensitive: false),
+            'Conecta',
+          ),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
           ),
         ),
-        tooltip: 'Toca para copiar tu CIERVO ID',
+        tooltip: 'Toca para copiar tu Conecta ID',
         onPressed: () => copyCiervoId(context, resolved),
         visualDensity: VisualDensity.compact,
       );
@@ -510,7 +518,7 @@ class _ProfileCiervoIdChip extends StatelessWidget {
 
     return ActionChip(
       avatar: const Icon(Icons.refresh, size: 18),
-      label: const Text('Generar CIERVO ID'),
+      label: const Text('Generar Conecta ID'),
       onPressed: onRetry,
       visualDensity: VisualDensity.compact,
     );
@@ -574,31 +582,77 @@ class _AccountActions extends StatelessWidget {
               ),
             ),
           ),
-          _ActionTile(
-            icon: Icons.contactless_outlined,
-            title: 'NFC de pago',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const NfcPhysicalCardsPage(),
+          if (transConectaNfcCardsEnabled &&
+              (Platform.isAndroid || Platform.isIOS))
+            _ActionTile(
+              icon: Icons.contactless_outlined,
+              title: 'Tarjetas bancarias para NFC',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => NfcCardsPage(
+                    repository: NfcCardsRepository(getIt<NetworkClient>()),
+                  ),
+                ),
               ),
             ),
-          ),
-          _ActionTile(
-            icon: Icons.receipt_long_outlined,
-            title: 'Historial pagos familiares',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const ParentPaymentHistoryPage(),
-              ),
-            ),
-          ),
-          _ActionTile(
-            icon: Icons.workspace_premium_outlined,
-            title: 'Mi Membresia',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const MembershipPage()),
-            ),
-          ),
+          // _ActionTile(
+          // icon: Icons.contactless_outlined,
+          // title: 'NFC de pago',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(
+          // builder: (_) => const NfcPhysicalCardsPage(),
+          // ),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.receipt_long_outlined,
+          // title: 'Historial pagos familiares',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(
+          // builder: (_) => const ParentPaymentHistoryPage(),
+          // ),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.workspace_premium_outlined,
+          // title: 'Mi Membresia',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(builder: (_) => const MembershipPage()),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.local_offer_outlined,
+          // title: 'Bonos y cupones',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(
+          // builder: (_) => const BonusesCatalogPage(),
+          // ),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.card_giftcard_outlined,
+          // title: 'Mis bonos',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(builder: (_) => const MyBonusesPage()),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.redeem_outlined,
+          // title: 'Mis Beneficios',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(
+          // builder: (_) => const QrWalletPage(initialTabIndex: 3),
+          // ),
+          // ),
+          // ),
+          // _ActionTile(
+          // icon: Icons.savings_outlined,
+          // title: 'Cashback y puntos',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(builder: (_) => const CashbackPage()),
+          // ),
+          // ),
+          const Divider(),
           _ActionTile(
             icon: Icons.favorite_border,
             title: 'Mis Favoritos',
@@ -606,39 +660,6 @@ class _AccountActions extends StatelessWidget {
               MaterialPageRoute<void>(builder: (_) => const FavoritesPage()),
             ),
           ),
-          _ActionTile(
-            icon: Icons.local_offer_outlined,
-            title: 'Bonos y cupones',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const BonusesCatalogPage(),
-              ),
-            ),
-          ),
-          _ActionTile(
-            icon: Icons.card_giftcard_outlined,
-            title: 'Mis bonos',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const MyBonusesPage()),
-            ),
-          ),
-          _ActionTile(
-            icon: Icons.redeem_outlined,
-            title: 'Mis Beneficios',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const QrWalletPage(initialTabIndex: 3),
-              ),
-            ),
-          ),
-          _ActionTile(
-            icon: Icons.savings_outlined,
-            title: 'Cashback y puntos',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const CashbackPage()),
-            ),
-          ),
-          const Divider(),
           _ActionTile(
             icon: Icons.swap_horiz_rounded,
             title: 'Cambiar experiencia Dia / Noche',
@@ -658,13 +679,13 @@ class _AccountActions extends StatelessWidget {
             title: 'Editar perfil',
             onTap: () => _openEditProfile(context),
           ),
-          _ActionTile(
-            icon: Icons.delivery_dining_outlined,
-            title: 'Trabajar como domiciliario',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const DeliveryPage()),
-            ),
-          ),
+          // _ActionTile(
+          // icon: Icons.delivery_dining_outlined,
+          // title: 'Trabajar como domiciliario',
+          // onTap: () => Navigator.of(context).push(
+          // MaterialPageRoute<void>(builder: (_) => const DeliveryPage()),
+          // ),
+          // ),
           _ActionTile(
             icon: Icons.notifications_outlined,
             title: 'Notificaciones',
@@ -716,7 +737,8 @@ class _AccountActions extends StatelessWidget {
             padding: EdgeInsets.all(AppSpacing.lg),
             child: CiervoEmptyState(
               title: 'Funcionalidad disponible próximamente',
-              description: 'Estamos conectando este módulo con Ciervo.',
+              description:
+                  'Esta opción aún no está disponible en Trans Conecta.',
               icon: Icons.construction_outlined,
             ),
           ),

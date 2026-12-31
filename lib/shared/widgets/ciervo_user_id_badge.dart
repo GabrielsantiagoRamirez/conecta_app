@@ -11,15 +11,14 @@ import '../../core/experience/operational_session_id.dart';
 import '../../core/kids/selected_kid_context.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/ciervo_share.dart';
-import '../../features/wallet/presentation/widgets/ciervo_digital_card.dart';
 import '../identity/ciervo_session_identity_bloc.dart';
 import 'ciervo_logo_mark.dart';
 
 Future<void> shareCiervoId(String id, {String? label}) async {
   if (id.trim().isEmpty) return;
   await CiervoShare.shareText(
-    '${label ?? 'CIERVO ID'}: ${id.trim()}',
-    subject: 'CIERVO CLUB',
+    '${label ?? 'Trans Conecta ID'}: ${id.trim()}',
+    subject: 'Trans Conecta',
   );
 }
 
@@ -85,7 +84,7 @@ class _CiervoUserIdBadgeState extends State<CiervoUserIdBadge>
 
   String? _id;
   String? _username;
-  String _label = 'CIERVO ID';
+  String _label = 'Trans Conecta ID';
   bool _loading = true;
 
   @override
@@ -128,7 +127,7 @@ class _CiervoUserIdBadgeState extends State<CiervoUserIdBadge>
     if (override != null && override.isNotEmpty) {
       setState(() {
         _id = override;
-        _label = widget.labelOverride ?? 'CIERVO ID';
+        _label = widget.labelOverride ?? 'Trans Conecta ID';
         _loading = false;
       });
       unawaited(_loadUsernameOnly());
@@ -163,7 +162,7 @@ class _CiervoUserIdBadgeState extends State<CiervoUserIdBadge>
               ? (kidContext.kidName == null
                     ? 'ID MENOR'
                     : 'ID ${kidContext.kidName!.toUpperCase()}')
-              : 'CIERVO ID');
+              : 'Trans Conecta ID');
       _loading = false;
     });
   }
@@ -290,7 +289,7 @@ class _LogoButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gold = CiervoBrandColors.gold;
+    final accent = Theme.of(context).colorScheme.primary;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -305,7 +304,7 @@ class _LogoButton extends StatelessWidget {
                 ? Colors.black.withValues(alpha: 0.78)
                 : Colors.white.withValues(alpha: 0.94),
             border: Border.all(
-              color: gold.withValues(alpha: expanded ? 0.95 : 0.7),
+              color: accent.withValues(alpha: expanded ? 0.95 : 0.7),
               width: expanded ? 1.6 : 1.2,
             ),
             boxShadow: [
@@ -345,7 +344,7 @@ class _IdChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textColor = isDark ? Colors.white : AppColors.dayText;
-    final gold = CiervoBrandColors.gold;
+    final accent = Theme.of(context).colorScheme.primary;
     final maxW = MediaQuery.sizeOf(context).width * 0.78;
 
     return Material(
@@ -363,7 +362,7 @@ class _IdChip extends StatelessWidget {
                 ? Colors.black.withValues(alpha: 0.78)
                 : Colors.white.withValues(alpha: 0.94),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: gold.withValues(alpha: 0.65)),
+            border: Border.all(color: accent.withValues(alpha: 0.65)),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.08),
@@ -380,7 +379,7 @@ class _IdChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(modeIcon, size: compact ? 13 : 14, color: gold),
+                Icon(modeIcon, size: compact ? 13 : 14, color: accent),
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
@@ -400,7 +399,7 @@ class _IdChip extends StatelessWidget {
                 Icon(
                   Icons.copy_rounded,
                   size: compact ? 12 : 13,
-                  color: gold.withValues(alpha: 0.9),
+                  color: accent.withValues(alpha: 0.9),
                 ),
               ],
             ),
@@ -427,7 +426,7 @@ class _UsernameChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textColor = isDark ? Colors.white : AppColors.dayText;
-    final gold = CiervoBrandColors.gold;
+    final accent = Theme.of(context).colorScheme.primary;
     final maxW = MediaQuery.sizeOf(context).width * 0.78;
 
     return Material(
@@ -445,7 +444,7 @@ class _UsernameChip extends StatelessWidget {
                 ? Colors.black.withValues(alpha: 0.72)
                 : Colors.white.withValues(alpha: 0.92),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: gold.withValues(alpha: 0.45)),
+            border: Border.all(color: accent.withValues(alpha: 0.45)),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.06),
@@ -465,7 +464,7 @@ class _UsernameChip extends StatelessWidget {
                 Icon(
                   Icons.alternate_email_rounded,
                   size: compact ? 13 : 14,
-                  color: gold.withValues(alpha: 0.9),
+                  color: accent.withValues(alpha: 0.9),
                 ),
                 const SizedBox(width: 6),
                 Flexible(
@@ -486,7 +485,7 @@ class _UsernameChip extends StatelessWidget {
                 Icon(
                   Icons.copy_rounded,
                   size: compact ? 12 : 13,
-                  color: gold.withValues(alpha: 0.9),
+                  color: accent.withValues(alpha: 0.9),
                 ),
               ],
             ),

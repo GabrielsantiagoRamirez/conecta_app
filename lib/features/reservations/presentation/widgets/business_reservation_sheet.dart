@@ -66,10 +66,10 @@ Future<Booking?> showBusinessReservationSheet(
           true;
     }
 
-    if (paymentApproved && context.mounted) {
-      final refreshed = bloc.stream.firstWhere(
-        (state) => state.refreshToken > 0,
-      );
+    if (booking.requiresPrepayment && paymentApproved && context.mounted) {
+      final refreshed = bloc.stream
+          .firstWhere((state) => state.refreshToken > 0)
+          .timeout(const Duration(seconds: 5), onTimeout: () => bloc.state);
       bloc.add(ReservationRefreshByCode(booking.publicCode));
       final next = await refreshed;
       confirmed = next.booking ?? booking;
@@ -94,6 +94,7 @@ Future<void> _showBookingReceipt(
   String? fallbackBusinessName,
 }) async {
   final base = booking.confirmation;
+  final isPending = booking.status.toLowerCase() == 'pending';
   final userCode = base?.userCiervoCode ?? await resolveCurrentCiervoUserCode();
   if (!context.mounted) return;
   await showCiervoPaymentReceipt(
@@ -101,7 +102,8 @@ Future<void> _showBookingReceipt(
     confirmation: ActionConfirmation(
       title: booking.requiresPrepayment
           ? 'Reserva y anticipo confirmados'
-          : base?.title ?? 'Reserva confirmada',
+          : base?.title ??
+                (isPending ? 'Reserva solicitada' : 'Reserva confirmada'),
       confirmationCode: base?.confirmationCode ?? booking.publicCode,
       userCiervoCode: userCode,
       businessName:
@@ -112,14 +114,17 @@ Future<void> _showBookingReceipt(
       currency: base?.currency ?? booking.currency,
       status: booking.requiresPrepayment
           ? 'Anticipo pagado'
-          : base?.status ?? 'Reserva confirmada',
+          : base?.status ??
+                (isPending
+                    ? 'Pendiente de confirmación'
+                    : 'Reserva confirmada'),
       date:
           base?.date ?? booking.bookingDate?.toIso8601String().substring(0, 10),
       time: base?.time ?? booking.time,
       publicReceiptUrl: base?.publicReceiptUrl,
-      shareDescription:
-          base?.shareDescription ??
-          'Tu reserva en Ciervo Club fue confirmada correctamente.',
+      shareDescription: (isPending
+          ? 'Tu solicitud de reserva en Conecta está pendiente de confirmación.'
+          : 'Tu reserva en Conecta fue confirmada.'),
     ),
     referenceLabel: 'Reserva',
     referenceValue: booking.publicCode.isNotEmpty
@@ -183,10 +188,6 @@ class _BusinessReservationSheetState extends State<BusinessReservationSheet> {
         final message = state.errorMessage ?? '';
         if (message.toLowerCase().contains('saldo')) {
           await showInsufficientBalanceDialog(context, description: message);
-        } else if (context.mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(message)));
         }
       },
       builder: (context, state) {
@@ -210,35 +211,42 @@ class _BusinessReservationSheetState extends State<BusinessReservationSheet> {
                   style: AppTextStyles.title,
                 ),
                 const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<ReservableOption>(
-                  initialValue: _option,
-                  items: widget.options
-                      .map(
-                        (item) => DropdownMenuItem(
-                          value: item,
-                          child: Text(item.displayName),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (value) => setState(() => _option = value),
-                  decoration: const InputDecoration(labelText: 'Opción'),
+                Text(
+                  'Opciones de reserva',
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
-                if (option != null) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    option.paymentLabel(),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: option.requiresPrepayment
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
+                const SizedBox(height: AppSpacing.sm),
+                for (final item in widget.options)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                    child: ListTile(
+                      key: ValueKey(item.id),
+                      selected: item == option,
+                      selectedTileColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
+                      tileColor: Theme.of(context).colorScheme.surfaceContainer,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: Icon(
+                        item == option
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                      ),
+                      title: Text(item.displayName),
+                      subtitle: Text(
+                        [
+                          item.paymentLabel(),
+                          if (item.capacity > 0)
+                            'Hasta ${item.capacity} personas',
+                        ].join(' · '),
+                      ),
+                      onTap: submitting
+                          ? null
+                          : () => setState(() => _option = item),
                     ),
                   ),
-                  if (option.capacity > 0)
-                    Text(
-                      'Capacidad: hasta ${option.capacity} personas',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                ],
                 const SizedBox(height: AppSpacing.sm),
                 Row(
                   children: [
@@ -279,6 +287,18 @@ class _BusinessReservationSheetState extends State<BusinessReservationSheet> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                if (state.status == ReservationCreateStatus.failure) ...[
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      state.errorMessage ?? 'No pudimos registrar la reserva.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 CiervoButton(
                   label: submitting
                       ? 'Confirmando'

@@ -126,7 +126,7 @@ class _QrMerchantPayView extends StatelessWidget {
         icon: const Icon(Icons.public_off_outlined),
         title: const Text('Pago no disponible con Mercado Pago'),
         content: Text(
-          '${UserErrorMessage.from(error)}\n\n¿Quieres pagar con tu saldo Ciervo?',
+          '${UserErrorMessage.from(error)}\n\n¿Quieres pagar con tu saldo Trans Conecta?',
         ),
         actions: [
           TextButton(
@@ -135,7 +135,7 @@ class _QrMerchantPayView extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Pagar con saldo Ciervo'),
+            child: const Text('Pagar con saldo Trans Conecta'),
           ),
         ],
       ),

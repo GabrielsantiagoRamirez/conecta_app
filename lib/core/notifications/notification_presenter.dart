@@ -152,7 +152,7 @@ abstract final class NotificationPresenter {
       return;
     }
 
-    final displayTitle = title ?? 'CIERVO CLUB';
+    final displayTitle = title ?? 'Trans Conecta';
     final displayBody = body ?? 'Tienes una nueva actualización.';
 
     final category = data['category']?.toString() ?? data['type']?.toString();
@@ -193,8 +193,8 @@ abstract final class NotificationPresenter {
         .map((line) => '${line.title}: ${line.body}')
         .toList(growable: false);
     final summaryTitle = lines.length == 1
-        ? 'CIERVO CLUB'
-        : 'CIERVO CLUB · ${lines.length} notificaciones';
+        ? 'Trans Conecta'
+        : 'Trans Conecta · ${lines.length} notificaciones';
     final summaryBody = lines.length == 1
         ? displayBody
         : lines.map((line) => '• ${line.title}').take(3).join('\n');

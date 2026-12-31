@@ -130,7 +130,7 @@ class QrHubBloc extends Bloc<QrHubEvent, QrHubState> {
     if (resolved.isCiervoUser) {
       final code = resolved.code ?? CiervoIdQr.parse(raw);
       if (code == null) {
-        return const QrScanShowMessage('CIERVO ID no reconocido.');
+        return const QrScanShowMessage('Trans Conecta ID no reconocido.');
       }
       return _openUser(code);
     }
@@ -195,7 +195,7 @@ class QrHubBloc extends Bloc<QrHubEvent, QrHubState> {
     }
     if (resolveError == null) {
       return const QrScanShowMessage(
-        'QR no reconocido. Verifica que sea un codigo Ciervo valido.',
+        'QR no reconocido. Verifica que sea un codigo Trans Conecta valido.',
       );
     }
     return QrScanShowMessage(UserErrorMessage.from(resolveError));

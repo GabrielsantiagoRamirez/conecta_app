@@ -13,9 +13,9 @@ import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../shared/widgets/insufficient_balance_dialog.dart';
 import '../../../financial_history/presentation/pages/financial_history_page.dart';
 import '../../../notifications/presentation/pages/notifications_page.dart';
-import '../../../payments/presentation/pages/payments_history_page.dart';
-import '../../../pins/presentation/pages/pin_p2p_pay_page.dart';
-import '../../../pins/presentation/pages/pins_page.dart';
+// import '../../../payments/presentation/pages/payments_history_page.dart';
+// import '../../../pins/presentation/pages/pin_p2p_pay_page.dart';
+// import '../../../pins/presentation/pages/pins_page.dart';
 import '../../../payment_engine/presentation/pages/payment_engine_home_page.dart';
 import '../../domain/entities/payment_request.dart';
 import '../../domain/entities/wallet_card.dart';
@@ -27,7 +27,7 @@ import '../cubit/wallet_state.dart';
 import '../widgets/ciervo_digital_card.dart';
 import '../widgets/premium_wallet_dashboard.dart';
 import 'payment_requests_page.dart';
-import 'recharge_by_ciervo_id_page.dart';
+// import 'recharge_by_ciervo_id_page.dart';
 import 'recharge_page.dart';
 import 'request_money_page.dart';
 import 'transfer_page.dart';
@@ -135,7 +135,7 @@ class _WalletView extends StatelessWidget {
             icon: Icons.account_balance_wallet_outlined,
           ),
           const SizedBox(height: AppSpacing.md),
-          const _RequestCiervoCard(),
+          // const _RequestCiervoCard(), // Tarjeta física fuera del alcance.
         ],
       ),
       WalletStatus.failure => CiervoErrorState(
@@ -177,7 +177,7 @@ class _WalletView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          const _RequestCiervoCard(),
+          // const _RequestCiervoCard(), // Tarjeta física fuera del alcance.
           const SizedBox(height: AppSpacing.lg),
           if (state.selectedCard != null)
             _CardActions(card: state.selectedCard!),
@@ -303,17 +303,17 @@ class _QuickActions extends StatelessWidget {
             MaterialPageRoute<void>(builder: (_) => TransferPage(card: card)),
           ),
         ),
+        // _ActionChipButton(
+        // label: 'Recargar ID',
+        // icon: Icons.person_add_alt_1_outlined,
+        // onTap: () => Navigator.of(context).push(
+        // MaterialPageRoute<void>(
+        // builder: (_) => const RechargeByCiervoIdPage(),
+        // ),
+        // ),
+        // ),
         _ActionChipButton(
-          label: 'Recargar ID',
-          icon: Icons.person_add_alt_1_outlined,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const RechargeByCiervoIdPage(),
-            ),
-          ),
-        ),
-        _ActionChipButton(
-          label: 'Pindunk',
+          label: 'Paga por mí',
           icon: Icons.request_page_outlined,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(builder: (_) => const RequestMoneyPage()),
@@ -337,35 +337,35 @@ class _QuickActions extends StatelessWidget {
             ),
           ),
         ),
-        _ActionChipButton(
-          label: 'PIN Ciervo',
-          icon: Icons.pin_outlined,
-          onTap: card == null
-              ? null
-              : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => PinsPage(card: card)),
-                ),
-        ),
-        _ActionChipButton(
-          label: 'Cobrar PIN',
-          icon: Icons.pin_invoke_outlined,
-          onTap: card == null
-              ? null
-              : () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => PinP2PPayPage(card: card),
-                  ),
-                ),
-        ),
-        _ActionChipButton(
-          label: 'Pagos MP',
-          icon: Icons.payments_outlined,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const PaymentsHistoryPage(),
-            ),
-          ),
-        ),
+        // _ActionChipButton(
+        // label: 'PIN Ciervo',
+        // icon: Icons.pin_outlined,
+        // onTap: card == null
+        // ? null
+        // : () => Navigator.of(context).push(
+        // MaterialPageRoute<void>(builder: (_) => PinsPage(card: card)),
+        // ),
+        // ),
+        // _ActionChipButton(
+        // label: 'Cobrar PIN',
+        // icon: Icons.pin_invoke_outlined,
+        // onTap: card == null
+        // ? null
+        // : () => Navigator.of(context).push(
+        // MaterialPageRoute<void>(
+        // builder: (_) => PinP2PPayPage(card: card),
+        // ),
+        // ),
+        // ),
+        // _ActionChipButton(
+        // label: 'Pagos MP',
+        // icon: Icons.payments_outlined,
+        // onTap: () => Navigator.of(context).push(
+        // MaterialPageRoute<void>(
+        // builder: (_) => const PaymentsHistoryPage(),
+        // ),
+        // ),
+        // ),
         _ActionChipButton(
           label: 'Estado de cuenta',
           icon: Icons.timeline_outlined,
@@ -485,50 +485,50 @@ class _WalletCardTile extends StatelessWidget {
   }
 }
 
-class _RequestCiervoCard extends StatelessWidget {
-  const _RequestCiervoCard();
+// class _RequestCiervoCard extends StatelessWidget {
+// const _RequestCiervoCard();
 
-  @override
-  Widget build(BuildContext context) {
-    return CiervoCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Row(
-        children: [
-          const Icon(Icons.add_card_outlined),
-          const SizedBox(width: AppSpacing.sm),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Solicitar Tarjeta Ciervo'),
-                SizedBox(height: AppSpacing.xxs),
-                Text('Disponible próximamente'),
-              ],
-            ),
-          ),
-          TextButton(
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Solicitar Tarjeta Ciervo'),
-                content: const Text(
-                  'Estamos conectando la solicitud de nuevas tarjetas.',
-                ),
-                actions: [
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Entendido'),
-                  ),
-                ],
-              ),
-            ),
-            child: const Text('Solicitar'),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// @override
+// Widget build(BuildContext context) {
+// return CiervoCard(
+// padding: const EdgeInsets.all(AppSpacing.md),
+// child: Row(
+// children: [
+// const Icon(Icons.add_card_outlined),
+// const SizedBox(width: AppSpacing.sm),
+// const Expanded(
+// child: Column(
+// crossAxisAlignment: CrossAxisAlignment.start,
+// children: [
+// Text('Solicitar Tarjeta Ciervo'),
+// SizedBox(height: AppSpacing.xxs),
+// Text('Disponible próximamente'),
+// ],
+// ),
+// ),
+// TextButton(
+// onPressed: () => showDialog<void>(
+// context: context,
+// builder: (context) => AlertDialog(
+// title: const Text('Solicitar Tarjeta Ciervo'),
+// content: const Text(
+// 'Estamos conectando la solicitud de nuevas tarjetas.',
+// ),
+// actions: [
+// FilledButton(
+// onPressed: () => Navigator.of(context).pop(),
+// child: const Text('Entendido'),
+// ),
+// ],
+// ),
+// ),
+// child: const Text('Solicitar'),
+// ),
+// ],
+// ),
+// );
+// }
+// }
 
 class _CardActions extends StatelessWidget {
   const _CardActions({required this.card});

@@ -16,8 +16,8 @@ abstract final class CiervoQrShare {
   }) async {
     final text =
         (message ??
-                'Este es mi perfil de Ciervo Club.\n'
-                    'CIERVO ID: $ciervoUserCode\n'
+                'Este es mi perfil de Trans Conecta.\n'
+                    'Trans Conecta ID: $ciervoUserCode\n'
                     '$qrPayload')
             .trim();
 
@@ -41,7 +41,7 @@ abstract final class CiervoQrShare {
           ],
           fileNameOverrides: const ['mi_perfil_ciervo.png'],
           text: text,
-          subject: 'Mi perfil Ciervo Club',
+          subject: 'Mi perfil Trans Conecta',
           title: 'Compartir mi perfil',
         ),
       );
@@ -49,7 +49,7 @@ abstract final class CiervoQrShare {
     }
 
     await SharePlus.instance.share(
-      ShareParams(text: text, subject: 'Mi perfil Ciervo Club'),
+      ShareParams(text: text, subject: 'Mi perfil Trans Conecta'),
     );
   }
 
@@ -103,7 +103,7 @@ abstract final class CiervoQrShare {
 
       _drawCenteredText(
         canvas,
-        'CIERVO CLUB',
+        'Trans Conecta',
         const Offset(width / 2, 120),
         fontSize: 42,
         color: const Color(0xFFF0D58A),
@@ -172,7 +172,7 @@ abstract final class CiervoQrShare {
       );
       _drawCenteredText(
         canvas,
-        'Escanea este código para encontrarme en Ciervo Club',
+        'Escanea este código para encontrarme en Trans Conecta',
         Offset(width / 2, qrTop + qrBoxSize + 190),
         fontSize: 28,
         color: const Color(0xFFAAA7A0),

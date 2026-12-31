@@ -21,7 +21,7 @@ Future<void> showCiervoIdQrDialog(
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
-      title: Text(displayName == null ? 'Mi CIERVO ID' : 'QR de $displayName'),
+      title: Text(displayName == null ? 'Mi Trans Conecta ID' : 'QR de $displayName'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -50,8 +50,8 @@ Future<void> showCiervoIdQrDialog(
         ),
         TextButton(
           onPressed: () => CiervoShare.shareText(
-            'Mi CIERVO ID: $code\n$payload',
-            subject: 'CIERVO CLUB',
+            'Mi Trans Conecta ID: $code\n$payload',
+            subject: 'Trans Conecta',
           ),
           child: const Text('Compartir'),
         ),
@@ -69,7 +69,7 @@ Future<void> showMyCiervoIdQrDialog(BuildContext context) async {
   if (!context.mounted) return;
   if (identity == null) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('No pudimos cargar tu CIERVO ID.')),
+      const SnackBar(content: Text('No pudimos cargar tu Trans Conecta ID.')),
     );
     return;
   }

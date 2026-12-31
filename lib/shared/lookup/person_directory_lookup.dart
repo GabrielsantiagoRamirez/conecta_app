@@ -44,7 +44,7 @@ abstract final class PersonDirectoryLookup {
       case TransferDirectoryAction.contacts:
         return _fromSheet(
           context,
-          'Contactos CIERVO',
+          'Contactos Trans Conecta',
           TransferDirectorySource.contacts,
         );
       case TransferDirectoryAction.favorites:

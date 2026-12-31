@@ -45,7 +45,7 @@ class LocationPermissionCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Ciervo usa tu ubicacion para mostrarte experiencias, comercios, eventos y promociones cercanas.',
+            'Trans Conecta usa tu ubicacion para mostrarte experiencias, comercios, eventos y promociones cercanas.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: AppSpacing.md),

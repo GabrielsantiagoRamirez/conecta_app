@@ -90,6 +90,30 @@ bool isHomeDuplicateChatAction(String code) {
   return duplicates.contains(normalized);
 }
 
+bool isTransConectaChatAction(String code) {
+  final normalized = code.replaceAll(RegExp(r'[\s_-]'), '').toLowerCase();
+  return !const {
+    'vaku',
+    'vakupli',
+    'nfc',
+    'paynfc',
+    'pagonfc',
+    'memberships',
+    'membresias',
+    'membership',
+    'trips',
+    'viajes',
+    'transport',
+    'transporte',
+    'pin',
+    'pagaporpin',
+    'requestapproval',
+    'solicitaraprobacion',
+    'approval',
+    'rechargeid',
+  }.contains(normalized);
+}
+
 Future<void> handleChatButtonTap(
   BuildContext context, {
   required ChatButton button,
@@ -101,6 +125,7 @@ Future<void> handleChatButtonTap(
   bool familyKidMode = false,
   bool familyThread = false,
 }) async {
+  if (!isTransConectaChatAction(button.code)) return;
   if (!button.visibility.isEnabled) {
     final message = button.message?.trim();
     if (message != null && message.isNotEmpty) {
@@ -185,9 +210,7 @@ Future<void> handleChatButtonTap(
       }
       if (familyThread) {
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const GuardianPayForMePage(),
-          ),
+          MaterialPageRoute<void>(builder: (_) => const GuardianPayForMePage()),
         );
         return;
       }
@@ -294,7 +317,11 @@ Future<void> showChatButtonsSheet(
 }) async {
   final visible = buttons
       .visibleOnMobile()
-      .where((b) => !isHomeDuplicateChatAction(b.code))
+      .where(
+        (b) =>
+            isTransConectaChatAction(b.code) &&
+            !isHomeDuplicateChatAction(b.code),
+      )
       .toList();
   if (visible.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(

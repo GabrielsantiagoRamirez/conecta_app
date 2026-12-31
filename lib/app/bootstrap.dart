@@ -22,13 +22,13 @@ import '../app.dart';
 import '../shared/widgets/ciervo_error_state.dart';
 
 Future<void> bootstrap() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  configureAndroidPhotoPicker();
-  installGlobalErrorHandlers();
-  // FCM exige el handler de background ANTES de la UI principal.
-  await _initializeFirebaseEarly();
-  runZonedGuarded(
-    () {
+  await runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      configureAndroidPhotoPicker();
+      installGlobalErrorHandlers();
+      // FCM exige el handler de background ANTES de la UI principal.
+      await _initializeFirebaseEarly();
       runApp(const _BootstrapRoot());
     },
     (error, stackTrace) {
@@ -132,7 +132,7 @@ class _BootstrapRootState extends State<_BootstrapRoot> {
                   child: CiervoErrorState(
                     title: 'No pudimos iniciar la app',
                     description:
-                        'Revisa tu conexion e intenta abrir Ciervo Club de nuevo.',
+                        'Revisa tu conexion e intenta abrir Trans Conecta de nuevo.',
                     onRetry: () {
                       setState(() {
                         _initialization = _initialize();

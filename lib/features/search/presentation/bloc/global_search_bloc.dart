@@ -68,7 +68,7 @@ class GlobalSearchBloc extends Bloc<GlobalSearchEvent, GlobalSearchState> {
       ),
     );
 
-    final location = await _currentLocation();
+    final location = query.trim().length < 2 ? await _currentLocation() : null;
     if (!_open(emit)) return;
     final result = await _repository.search(
       query: query,

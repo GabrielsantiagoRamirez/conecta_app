@@ -26,7 +26,7 @@
         android:required="false" />
 
     <application
-        android:label="Ciervo Club"
+        android:label="Trans Conecta"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"

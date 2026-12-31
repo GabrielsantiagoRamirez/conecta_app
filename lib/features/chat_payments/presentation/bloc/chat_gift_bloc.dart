@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/errors/error_mapper.dart';
 import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/country/country_registration.dart';
 import '../../../chat/domain/repositories/chat_repository.dart';
 import '../../data/chat_payments_remote_datasource.dart';
 
@@ -85,6 +86,7 @@ class ChatGiftBloc extends Bloc<ChatGiftEvent, ChatGiftState> {
         amount: event.amount,
         giftType: event.giftType,
         message: event.message,
+        currency: CountryRegistration.currencyForCountry(CountryRegistration.defaultCountryCode()),
       );
       if (isClosed || emit.isDone) return;
       emit(

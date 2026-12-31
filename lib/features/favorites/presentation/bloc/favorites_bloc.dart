@@ -21,6 +21,12 @@ final class FavoritesRefresh extends FavoritesEvent {
   const FavoritesRefresh();
 }
 
+final class FavoritesItemRemoved extends FavoritesEvent {
+  const FavoritesItemRemoved(this.businessId);
+
+  final String businessId;
+}
+
 final class FavoritesLoadMore extends FavoritesEvent {
   const FavoritesLoadMore();
 }
@@ -99,6 +105,13 @@ class FavoritesBloc extends Bloc<FavoritesEvent, FavoritesState> {
   FavoritesBloc(this._favorites, this._categories, this._location)
     : super(const FavoritesState()) {
     on<FavoritesStarted>(_onStarted);
+    on<FavoritesItemRemoved>((event, emit) {
+      ++_generation;
+      emit(state.copyWith(
+        items: state.items.where((item) => item.businessId != event.businessId).toList(),
+        loadingMore: false,
+      ));
+    });
     on<FavoritesRefresh>(_onRefresh, transformer: restartable());
     on<FavoritesApplyFilters>(_onApplyFilters, transformer: restartable());
     on<FavoritesLoadMore>(_onLoadMore, transformer: droppable());

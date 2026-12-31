@@ -2,10 +2,27 @@
 
 import '../../../../core/network/api_response_unwrapper.dart';
 import '../../../../core/network/network_client.dart';
+import '../../payments/data/dtos/payment_dtos.dart';
 
 class ChatPaymentsRemoteDataSource {
   const ChatPaymentsRemoteDataSource(this._client);
   final NetworkClient _client;
+
+  Future<Map<String, String>> _paymentContext(String currency) async {
+    final response = await _client.dio.get<Map<String, dynamic>>('/api/payments/config');
+    final config = PaymentConfigDto.fromJson(unwrapApiMap(response.data));
+    final country = config.countryCode.trim().toUpperCase();
+    final serverCurrency = config.currency.trim().toUpperCase();
+    final requestedCurrency = currency.trim().toUpperCase();
+    if ((country == 'CO' && serverCurrency == 'COP') ||
+        (country == 'CL' && serverCurrency == 'CLP')) {
+      if (requestedCurrency != serverCurrency) {
+        throw StateError('La moneda del pago no coincide con el país configurado en el backend.');
+      }
+      return {'countryCode': country, 'currency': serverCurrency};
+    }
+    throw StateError('El backend no devolvió un país y moneda compatibles para el pago.');
+  }
 
   Future<Map<String, dynamic>> pay({
     String? chatConversationId,
@@ -14,8 +31,9 @@ class ChatPaymentsRemoteDataSource {
     int? businessId,
     required double amount,
     required String description,
-    String currency = 'COP',
+    required String currency,
   }) async {
+    final paymentContext = await _paymentContext(currency);
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/api/chat-payments/pay',
       data: {
@@ -25,13 +43,13 @@ class ChatPaymentsRemoteDataSource {
           'targetUserId': int.tryParse(targetUserId) ?? targetUserId,
         if (businessId != null) 'businessId': businessId,
         'amount': amount,
-        'currency': currency,
+        ...paymentContext,
         'description': description,
         if (chatConversationId != null && chatConversationId.isNotEmpty)
           'chatConversationId':
               int.tryParse(chatConversationId) ?? chatConversationId,
         'idempotencyKey':
-            'chat-pay-${chatConversationId ?? 'p2p'}-${DateTime.now().microsecondsSinceEpoch}',
+            'chat-pay-${chatConversationId ?? 'p2p'}-${DateTime.now().millisecondsSinceEpoch}',
       },
     );
     return unwrapApiMap(response.data);
@@ -54,8 +72,9 @@ class ChatPaymentsRemoteDataSource {
     String? walletCardId,
     String? targetUserId,
     int? businessId,
-    String currency = 'COP',
+    required String currency,
   }) async {
+    final paymentContext = await _paymentContext(currency);
     final response = await _client.dio.post<Map<String, dynamic>>(
       '/api/chat-payments/gift',
       data: {
@@ -66,7 +85,7 @@ class ChatPaymentsRemoteDataSource {
           'targetUserId': int.tryParse(targetUserId) ?? targetUserId,
         if (businessId != null) 'businessId': businessId,
         'amount': amount,
-        'currency': currency,
+        ...paymentContext,
         if (message != null && message.isNotEmpty) 'message': message,
         if (walletCardId != null && walletCardId.isNotEmpty)
           'walletCardId': int.tryParse(walletCardId) ?? walletCardId,
@@ -74,7 +93,7 @@ class ChatPaymentsRemoteDataSource {
           'chatConversationId':
               int.tryParse(chatConversationId) ?? chatConversationId,
         'idempotencyKey':
-            'chat-gift-${chatConversationId ?? 'p2p'}-${DateTime.now().microsecondsSinceEpoch}',
+            'chat-gift-${chatConversationId ?? 'p2p'}-${DateTime.now().millisecondsSinceEpoch}',
       },
     );
     return unwrapApiMap(response.data);

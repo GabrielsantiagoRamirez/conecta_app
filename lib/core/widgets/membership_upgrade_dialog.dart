@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../errors/app_exception.dart';
 import '../utils/display_labels.dart';
-import '../../features/memberships/presentation/pages/membership_page.dart';
+// import '../../features/memberships/presentation/pages/membership_page.dart';
 
 class PlanLimitErrorDetails {
   const PlanLimitErrorDetails({
@@ -55,33 +55,19 @@ Future<bool?> showMembershipUpgradeDialog(
   required String featureLabel,
   String? requiredPlan,
 }) {
-  final planHint = requiredPlan != null && requiredPlan.isNotEmpty
-      ? ' El plan ${DisplayLabels.planName(code: requiredPlan)} lo incluye.'
-      : '';
   return showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: const Text('Mejora tu plan CIERVO'),
-      content: Text('Tu plan actual no incluye $featureLabel.$planHint'),
+      title: const Text('Acción no disponible'),
+      content: Text('Tu cuenta no tiene acceso a $featureLabel.'),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
-          child: const Text('Ahora no'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialogContext, true),
-          child: const Text('Ver planes'),
+          child: const Text('Entendido'),
         ),
       ],
     ),
-  ).then((upgrade) async {
-    if (upgrade == true && context.mounted) {
-      await Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const MembershipPage()));
-    }
-    return upgrade;
-  });
+  );
 }
 
 Future<bool> handlePlanLimitError(BuildContext context, Object error) async {

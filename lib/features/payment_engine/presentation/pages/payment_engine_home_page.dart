@@ -22,7 +22,7 @@ class PaymentEngineHomePage extends StatelessWidget {
           Text(
             forKids
                 ? 'Pide un pago. Tu tutor autoriza desde su Ciervo.'
-                : 'Cobra o paga con el mismo QR, link, PIN o NFC de Ciervo.',
+                : 'Cobra con un enlace de pago o escanea un QR.',
             style: Theme.of(context).textTheme.bodyLarge,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -35,8 +35,7 @@ class PaymentEngineHomePage extends StatelessWidget {
                   icon: Icons.request_page_outlined,
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) =>
-                          PaymentEngineCreatePage(forKids: forKids),
+                      builder: (_) => PaymentEngineCreatePage(forKids: forKids),
                     ),
                   ),
                 ),

@@ -265,7 +265,7 @@ class _NfcPhysicalCardsViewState extends State<_NfcPhysicalCardsView> {
       },
       builder: (context, state) {
         return Scaffold(
-          appBar: AppBar(title: const Text('Tarjetas físicas CIERVO')),
+          appBar: AppBar(title: const Text('Tarjetas físicas Trans Conecta')),
           floatingActionButton: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
@@ -369,7 +369,7 @@ class _NfcPhysicalCardsViewState extends State<_NfcPhysicalCardsView> {
                         const CiervoEmptyState(
                           title: 'Sin tarjetas físicas',
                           description:
-                              'Acerca el plástico Ciervo para leer el UID (no el PAN). '
+                              'Acerca el plástico Trans Conecta para leer el UID (no el PAN). '
                               'Puedes agregar más de una y bloquearla de forma remota.',
                           icon: Icons.credit_card_outlined,
                         )

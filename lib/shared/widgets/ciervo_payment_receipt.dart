@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radii.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../features/receipts/domain/entities/action_confirmation.dart';
-import '../../features/wallet/presentation/widgets/ciervo_digital_card.dart';
 
 class CiervoReceiptPalette {
   const CiervoReceiptPalette({
+    required this.accent,
     required this.background,
     required this.surface,
     required this.textPrimary,
@@ -17,6 +16,7 @@ class CiervoReceiptPalette {
     required this.sidebarGradient,
   });
 
+  final Color accent;
   final Color background;
   final Color surface;
   final Color textPrimary;
@@ -25,24 +25,16 @@ class CiervoReceiptPalette {
   final List<Color> sidebarGradient;
 
   static CiervoReceiptPalette of(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    if (isDark) {
-      return const CiervoReceiptPalette(
-        background: Color(0xFF050505),
-        surface: Color(0xFF101010),
-        textPrimary: Colors.white,
-        textMuted: Color(0xFF9A968E),
-        borderAlpha: 0.55,
-        sidebarGradient: [Color(0xFF14110A), Color(0xFF0A0A0A)],
-      );
-    }
-    return const CiervoReceiptPalette(
-      background: AppColors.dayBackground,
-      surface: AppColors.daySurface,
-      textPrimary: AppColors.dayText,
-      textMuted: AppColors.dayTextMuted,
-      borderAlpha: 0.5,
-      sidebarGradient: [Color(0xFFFFF8E8), Color(0xFFF3EBD6)],
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return CiervoReceiptPalette(
+      accent: colors.primary,
+      background: colors.surface,
+      surface: colors.surfaceContainer,
+      textPrimary: colors.onSurface,
+      textMuted: colors.onSurfaceVariant,
+      borderAlpha: theme.brightness == Brightness.dark ? 0.55 : 0.5,
+      sidebarGradient: [colors.primaryContainer, colors.surfaceContainer],
     );
   }
 }
@@ -72,11 +64,11 @@ class CiervoPaymentReceipt extends StatelessWidget {
         color: palette.background,
         borderRadius: AppRadii.card,
         border: Border.all(
-          color: CiervoBrandColors.gold.withValues(alpha: palette.borderAlpha),
+          color: palette.accent.withValues(alpha: palette.borderAlpha),
         ),
         boxShadow: [
           BoxShadow(
-            color: CiervoBrandColors.gold.withValues(alpha: 0.08),
+            color: palette.accent.withValues(alpha: 0.08),
             blurRadius: 28,
             offset: const Offset(0, 10),
           ),
@@ -138,15 +130,15 @@ class _BrandPanel extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Image.asset(
-            'assets/notifications/ciervo_logo_gold.png',
+            'assets/branding/trans_conecta.jpg',
             height: compact ? 48 : 64,
             fit: BoxFit.contain,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'CIERVO',
+            'Trans Conecta',
             style: TextStyle(
-              color: CiervoBrandColors.gold,
+              color: palette.accent,
               fontSize: compact ? 22 : 28,
               fontWeight: FontWeight.w700,
               letterSpacing: 4,
@@ -156,9 +148,7 @@ class _BrandPanel extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Divider(
-                  color: CiervoBrandColors.gold.withValues(alpha: 0.45),
-                ),
+                child: Divider(color: palette.accent.withValues(alpha: 0.45)),
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
@@ -173,9 +163,7 @@ class _BrandPanel extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Divider(
-                  color: CiervoBrandColors.gold.withValues(alpha: 0.45),
-                ),
+                child: Divider(color: palette.accent.withValues(alpha: 0.45)),
               ),
             ],
           ),
@@ -187,22 +175,16 @@ class _BrandPanel extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               borderRadius: AppRadii.input,
-              border: Border.all(
-                color: CiervoBrandColors.gold.withValues(alpha: 0.55),
-              ),
+              border: Border.all(color: palette.accent.withValues(alpha: 0.55)),
             ),
             child: Column(
               children: [
-                Icon(
-                  Icons.workspace_premium,
-                  color: CiervoBrandColors.gold,
-                  size: 20,
-                ),
+                Icon(Icons.workspace_premium, color: palette.accent, size: 20),
                 const SizedBox(height: 4),
                 Text(
                   'PREMIUM',
                   style: TextStyle(
-                    color: CiervoBrandColors.gold,
+                    color: palette.accent,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 1.2,
                   ),
@@ -268,7 +250,7 @@ class _DetailsPanel extends StatelessWidget {
                     Text(
                       'RECIBO DE PAGO',
                       style: TextStyle(
-                        color: CiervoBrandColors.gold,
+                        color: palette.accent,
                         fontSize: 20,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.8,
@@ -276,7 +258,7 @@ class _DetailsPanel extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Gracias por elegir CIERVO',
+                      'Gracias por elegir Trans Conecta',
                       style: TextStyle(color: palette.textMuted, fontSize: 12),
                     ),
                   ],
@@ -287,7 +269,7 @@ class _DetailsPanel extends StatelessWidget {
                 height: 36,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: CiervoBrandColors.gold,
+                  color: palette.accent,
                   border: Border.all(color: palette.background, width: 2),
                 ),
                 child: Icon(
@@ -348,13 +330,13 @@ class _DetailsPanel extends StatelessWidget {
             ),
           ],
           const SizedBox(height: AppSpacing.md),
-          Divider(color: CiervoBrandColors.gold.withValues(alpha: 0.35)),
+          Divider(color: palette.accent.withValues(alpha: 0.35)),
           const SizedBox(height: AppSpacing.sm),
           Row(
             children: [
               Icon(
                 Icons.verified_user_outlined,
-                color: CiervoBrandColors.gold,
+                color: palette.accent,
                 size: 16,
               ),
               const SizedBox(width: 6),
@@ -370,16 +352,16 @@ class _DetailsPanel extends StatelessWidget {
                 ),
               ),
               Text(
-                'CIERVO APP',
+                'Trans Conecta',
                 style: TextStyle(
-                  color: CiervoBrandColors.gold,
+                  color: palette.accent,
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(width: 4),
               Image.asset(
-                'assets/notifications/ciervo_logo_gold.png',
+                'assets/branding/trans_conecta.jpg',
                 width: 14,
                 height: 14,
               ),
@@ -412,7 +394,7 @@ class _ReceiptRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 18, color: CiervoBrandColors.gold),
+              Icon(icon, size: 18, color: palette.accent),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
@@ -434,10 +416,7 @@ class _ReceiptRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Divider(
-            height: 1,
-            color: CiervoBrandColors.gold.withValues(alpha: 0.2),
-          ),
+          Divider(height: 1, color: palette.accent.withValues(alpha: 0.2)),
         ],
       ),
     );
@@ -477,11 +456,7 @@ class _CopyableReceiptRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.badge_outlined,
-                size: 18,
-                color: CiervoBrandColors.gold,
-              ),
+              Icon(Icons.badge_outlined, size: 18, color: palette.accent),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
@@ -505,7 +480,7 @@ class _CopyableReceiptRow extends StatelessWidget {
                 decoration: BoxDecoration(
                   borderRadius: AppRadii.input,
                   border: Border.all(
-                    color: CiervoBrandColors.gold.withValues(alpha: 0.55),
+                    color: palette.accent.withValues(alpha: 0.55),
                   ),
                 ),
                 child: Row(
@@ -524,7 +499,7 @@ class _CopyableReceiptRow extends StatelessWidget {
                     Icon(
                       Icons.copy_rounded,
                       size: 16,
-                      color: CiervoBrandColors.gold.withValues(alpha: 0.85),
+                      color: palette.accent.withValues(alpha: 0.85),
                     ),
                   ],
                 ),

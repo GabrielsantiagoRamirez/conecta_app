@@ -105,7 +105,7 @@ class _TransferDirectoryListSheet extends StatelessWidget {
         child: CiervoEmptyState(
           title: 'Sin resultados',
           description:
-              'Cuando tengas transferencias o contactos CIERVO, aparecerán aquí.',
+              'Cuando tengas transferencias o contactos Trans Conecta, aparecerán aquí.',
           icon: Icons.people_outline,
         ),
       );

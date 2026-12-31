@@ -82,7 +82,7 @@ class CiervoPhysicalCardView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'CIERVO',
+                                'Trans Conecta',
                                 style: TextStyle(
                                   color: CiervoBrandColors.gold.withValues(
                                     alpha: 0.95,

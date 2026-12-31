@@ -12,6 +12,8 @@ class FirebaseAuthService {
           googleSignIn ??
           GoogleSignIn(
             scopes: const ['email', 'profile'],
+            // Google Play Services requires the web client to belong to the
+            // project that owns the OAuth client for the Android signing key.
             serverClientId:
                 '613568140358-fio9sg78tfu2qkcbn33ljs34enkar98g.apps.googleusercontent.com',
           );

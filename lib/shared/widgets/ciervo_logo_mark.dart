@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../features/wallet/presentation/widgets/ciervo_digital_card.dart';
+import '../../core/theme/app_colors.dart';
 
-/// Marca dorada CIERVO. El PNG trae fondo negro: se recorta en círculo
-/// oscuro con aro oro para que se lea en modo claro y oscuro.
+/// Símbolo de Trans Conecta dentro de un marco circular.
 class CiervoLogoMark extends StatelessWidget {
   const CiervoLogoMark({
     this.size = 40,
@@ -18,8 +17,8 @@ class CiervoLogoMark extends StatelessWidget {
   /// Conservado por compatibilidad. El badge oscuro se usa siempre.
   final bool contrastBackground;
 
-  static const assetPath = 'assets/branding/ciervo_head_gold.png';
-  static const fullLogoPath = 'assets/notifications/ciervo_logo_gold.png';
+  static const assetPath = 'assets/icon/trans_conecta.png';
+  static const fullLogoPath = 'assets/branding/trans_conecta.jpg';
   static const _disc = Color(0xFF0B0B0B);
 
   @override
@@ -35,8 +34,8 @@ class CiervoLogoMark extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => Icon(
-          Icons.pets,
-          color: CiervoBrandColors.gold,
+          Icons.diversity_3,
+          color: AppColors.primary,
           size: fallbackIconSize ?? size * 0.7,
         ),
       ),
@@ -50,7 +49,7 @@ class CiervoLogoMark extends StatelessWidget {
           color: _disc,
           shape: BoxShape.circle,
           border: Border.all(
-            color: CiervoBrandColors.gold.withValues(alpha: 0.85),
+            color: AppColors.primary.withValues(alpha: 0.85),
             width: size >= 40 ? 1.4 : 1,
           ),
         ),

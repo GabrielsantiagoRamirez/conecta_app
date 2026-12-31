@@ -30,7 +30,7 @@ class MyCiervoIdentityCard extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  'Mi QR Ciervo',
+                  'Mi QR Trans Conecta',
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
@@ -62,7 +62,7 @@ class MyCiervoIdentityCard extends StatelessWidget {
                       ClipboardData(text: identity.ciervoUserCode),
                     );
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('CIERVO ID copiado.')),
+                      const SnackBar(content: Text('Trans Conecta ID copiado.')),
                     );
                   },
                   icon: const Icon(Icons.copy_outlined),

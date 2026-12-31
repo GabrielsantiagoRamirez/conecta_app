@@ -138,7 +138,7 @@ class _PaymentEngineCreateViewState extends State<_PaymentEngineCreateView> {
                       TextField(
                         controller: _payer,
                         decoration: InputDecoration(
-                          labelText: 'Usuario, CIERVO ID o código',
+                          labelText: 'Usuario, Trans Conecta ID o código',
                           helperText: state.payerLabel,
                         ),
                       ),

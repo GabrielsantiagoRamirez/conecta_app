@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/config/trans_conecta_scope.dart';
 import '../core/di/service_locator.dart';
 import '../core/session/auth_token_claims.dart';
 import '../core/session/session_manager.dart';
@@ -51,6 +52,8 @@ import '../features/commercial_trial/presentation/pages/commercial_trial_page.da
 import '../features/payment_engine/data/pending_payment_link_store.dart';
 import '../features/payment_engine/presentation/pages/payment_engine_home_page.dart';
 import '../features/payment_engine/presentation/pages/payment_engine_pay_link_page.dart';
+import '../features/trans_conecta_pay/trans_conecta_pay_config.dart';
+import '../features/trans_conecta_pay/trans_conecta_pay_page.dart';
 import 'account_route_gate.dart';
 import 'app_router_refresh_stream.dart';
 import 'realtime_lifecycle_scope.dart';
@@ -97,7 +100,15 @@ GoRouter createAppRouter(
     ),
     redirect: (context, state) async {
       final status = sessionManager.state.status;
+      if (TransConectaScope.hidesPath(state.uri.path)) {
+        return status == SessionStatus.authenticated
+            ? AppRoutePaths.root
+            : AppRoutePaths.login;
+      }
       final location = state.matchedLocation;
+      if (location == '/trans-conecta-pay' && !transConectaPayEnabled) {
+        return AppRoutePaths.root;
+      }
       final isAuthRoute =
           location == AppRoutePaths.login ||
           location == AppRoutePaths.kidLogin ||
@@ -187,6 +198,10 @@ GoRouter createAppRouter(
       GoRoute(
         path: AppRoutePaths.paymentLink,
         builder: (context, state) => const PaymentEngineHomePage(),
+      ),
+      GoRoute(
+        path: '/trans-conecta-pay',
+        builder: (_, _) => const TransConectaPayPage(),
       ),
       GoRoute(
         path: AppRoutePaths.ai,

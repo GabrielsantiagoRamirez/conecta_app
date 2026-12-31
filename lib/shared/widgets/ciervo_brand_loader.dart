@@ -88,7 +88,7 @@ class _CiervoBrandLoaderState extends State<CiervoBrandLoader>
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(AppRadii.md),
                         child: Image.asset(
-                          'assets/icon/icon.png',
+                          'assets/icon/trans_conecta.png',
                           fit: BoxFit.cover,
                         ),
                       ),

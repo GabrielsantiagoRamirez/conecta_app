@@ -103,7 +103,7 @@ class _SmartFiltersSheetState extends State<SmartFiltersSheet> {
                   setState(() => _filters = _filters.copyWith(openNow: v)),
             ),
             _FilterSwitch(
-              title: 'Acepta pagos CIERVO',
+              title: 'Acepta pagos Trans Conecta',
               value: _filters.acceptsCiervoPayments,
               onChanged: (v) => setState(
                 () => _filters = _filters.copyWith(acceptsCiervoPayments: v),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../core/config/trans_conecta_scope.dart';
 import '../../payment_engine/presentation/pages/payment_engine_confirm_page.dart';
 import '../../marketplace/presentation/pages/marketplace_store_page.dart';
 import '../presentation/bloc/qr_hub_bloc.dart';
@@ -24,9 +25,9 @@ class QrScanRouter {
       barrierDismissible: false,
       builder: (_) => const Center(child: CircularProgressIndicator()),
     );
-    final navigation = await context.read<QrHubBloc>().runFor<QrScanNavigation?>(
-      QrHubScanRequested(trimmed),
-    );
+    final navigation = await context
+        .read<QrHubBloc>()
+        .runFor<QrScanNavigation?>(QrHubScanRequested(trimmed));
     if (context.mounted) Navigator.of(context).pop();
     if (!context.mounted || navigation == null) return;
     await _open(context, navigation, chatConversationId);
@@ -62,6 +63,14 @@ class QrScanRouter {
           ),
         );
       case QrScanOpenPreview(:final preview, :final raw):
+        if (TransConectaScope.hidesNotification(preview.type)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Este tipo de QR no está habilitado.'),
+            ),
+          );
+          return;
+        }
         await Navigator.of(context).push<void>(
           MaterialPageRoute<void>(
             builder: (_) => QrScanPreviewPage(preview: preview, rawToken: raw),

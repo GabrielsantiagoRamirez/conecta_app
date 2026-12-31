@@ -96,7 +96,7 @@ class _NfcPaySetupPageState extends State<NfcPaySetupPage> {
         currency: card.currency,
         businessId: businessId,
         description:
-            'No tienes saldo suficiente en Wallet Ciervo. Recarga tu wallet o usa tarjeta de respaldo al aprobar una solicitud de pago.',
+            'No tienes saldo suficiente en Wallet Trans Conecta. Recarga tu wallet o usa tarjeta de respaldo al aprobar una solicitud de pago.',
       );
       return;
     }
@@ -124,7 +124,7 @@ class _NfcPaySetupPageState extends State<NfcPaySetupPage> {
     final kind = card.name.toLowerCase().contains('okbus')
         ? 'Tarjeta OKBuses'
         : card.isPrimary
-        ? 'Wallet Ciervo'
+        ? 'Wallet Trans Conecta'
         : card.name;
     return '$kind · ${DisplayFormatters.formatMoney(card.availableBalance, currency: card.currency)}';
   }
@@ -161,7 +161,7 @@ class _NfcPaySetupPageState extends State<NfcPaySetupPage> {
         builder: (context, state) {
           final submitting = state.isSubmitting;
           return Scaffold(
-            appBar: AppBar(title: const Text('Pago NFC CIERVO')),
+            appBar: AppBar(title: const Text('Pago NFC Trans Conecta')),
             body: state.isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : AbsorbPointer(
@@ -183,7 +183,7 @@ class _NfcPaySetupPageState extends State<NfcPaySetupPage> {
                                 ),
                                 const SizedBox(height: AppSpacing.sm),
                                 const Text(
-                                  'El pago NFC se debita de tu wallet CIERVO. '
+                                  'El pago NFC se debita de tu wallet Trans Conecta. '
                                   'La tarjeta de respaldo familiar solo aplica al aprobar solicitudes de pago.',
                                 ),
                               ],

@@ -44,7 +44,7 @@ class TransferDirectoryActions extends StatelessWidget {
         ),
         (
           action: TransferDirectoryAction.ciervoId,
-          label: 'CIERVO ID',
+          label: 'Trans Conecta ID',
           icon: Icons.badge_outlined,
           useCiervoLogo: false,
         ),

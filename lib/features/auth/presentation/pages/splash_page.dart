@@ -9,7 +9,7 @@ import '../../../../shared/widgets/ciervo_brand_loader.dart';
 
 class SplashPage extends StatefulWidget {
   const SplashPage({
-    this.message = 'Ciervo Club',
+    this.message = 'Trans Conecta',
     this.showRotatingPhrases = true,
     super.key,
   });
@@ -18,10 +18,10 @@ class SplashPage extends StatefulWidget {
   final bool showRotatingPhrases;
 
   static const rotatingPhrases = <String>[
-    'Ciervo, tu mejor opción para entretenerte',
+    'Conectamos personas, celebramos la diversidad',
     'Consigue boletos más fácil y rápido',
     'Descubre planes día, noche y 24h',
-    'Paga con QR, wallet y cashback Ciervo',
+    'Consulta tu cuenta y tus movimientos',
     'Comparte experiencias con tu círculo',
     'Reservas, cine, Move y más en un solo lugar',
   ];

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/config/trans_conecta_scope.dart';
 import '../../core/di/service_locator.dart';
 import '../../core/session/auth_token_claims.dart';
 import '../../core/session/session_manager.dart';
@@ -35,6 +36,7 @@ class NotificationDeepLink {
   const NotificationDeepLink._();
 
   static bool open(BuildContext context, AppNotification item) {
+    if (TransConectaScope.hidesNotification(' ')) return false;
     final link = item.deepLink ?? _fallback(item);
     if (link != null && link.isNotEmpty) {
       return _openPath(context, link, item);
@@ -43,6 +45,11 @@ class NotificationDeepLink {
   }
 
   static bool openFromPayload(BuildContext context, Map<String, dynamic> data) {
+    if (['type', 'category', 'resourceType', 'deepLink'].any(
+      (key) => TransConectaScope.hidesNotification(data[key]?.toString() ?? ''),
+    )) {
+      return false;
+    }
     if (FamilyPaymentNavigation.openFromPayload(context, data)) {
       return true;
     }
@@ -77,7 +84,7 @@ class NotificationDeepLink {
     AppNotification? item,
   ) {
     final path = NotificationDeepLinkParser.parse(link);
-    if (path == null) return false;
+    if (path == null || TransConectaScope.hidesPath(path)) return false;
     final lower = path.toLowerCase();
 
     if (_isGuardedRouterPath(lower)) {
@@ -89,8 +96,7 @@ class NotificationDeepLink {
       return true;
     }
 
-    if (lower.startsWith('/chat') ||
-        lower.contains('/conversations/')) {
+    if (lower.startsWith('/chat') || lower.contains('/conversations/')) {
       final id = _segmentId(path);
       if (id != null) {
         _push(context, ChatConversationPage(conversationId: id));
@@ -162,7 +168,7 @@ class NotificationDeepLink {
     if (lower.contains('/delivery') || lower.contains('/orders/')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Los domicilios de CIERVO ahora se piden en Ubitt.'),
+          content: Text('Los domicilios de Trans Conecta ahora se piden en Ubitt.'),
         ),
       );
       return true;
@@ -228,8 +234,9 @@ class NotificationDeepLink {
       _push(
         context,
         FriendsPage(
-          highlightFriendshipId:
-              friendshipId != null && friendshipId > 0 ? friendshipId : null,
+          highlightFriendshipId: friendshipId != null && friendshipId > 0
+              ? friendshipId
+              : null,
         ),
       );
       return true;
@@ -270,6 +277,12 @@ class NotificationDeepLink {
         text.contains('payment_request') ||
         text.contains('pay_for_me') ||
         text.contains('paga por mi')) {
+      if (['type', 'category', 'resourceType', 'deepLink'].any(
+        (key) =>
+            TransConectaScope.hidesNotification(data[key]?.toString() ?? ''),
+      )) {
+        return false;
+      }
       if (FamilyPaymentNavigation.openFromPayload(context, data)) {
         return true;
       }
@@ -285,6 +298,12 @@ class NotificationDeepLink {
         text.contains('card.removed') ||
         text.contains('limits.updated') ||
         text.contains('rules.updated')) {
+      if (['type', 'category', 'resourceType', 'deepLink'].any(
+        (key) =>
+            TransConectaScope.hidesNotification(data[key]?.toString() ?? ''),
+      )) {
+        return false;
+      }
       if (FamilyPaymentNavigation.openFromPayload(context, data)) {
         return true;
       }
@@ -331,7 +350,7 @@ class NotificationDeepLink {
     if (text.contains('delivery') || text.contains('pedido')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Los domicilios de CIERVO ahora se piden en Ubitt.'),
+          content: Text('Los domicilios de Trans Conecta ahora se piden en Ubitt.'),
         ),
       );
       return true;
@@ -421,7 +440,7 @@ class NotificationDeepLink {
     }
     if (raw == null) return false;
     final path = NotificationDeepLinkParser.parse(raw);
-    if (path == null) return false;
+    if (path == null || TransConectaScope.hidesPath(path)) return false;
     if (_isGuardedRouterPath(path)) {
       context.push(path);
     } else {

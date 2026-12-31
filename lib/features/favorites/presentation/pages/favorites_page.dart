@@ -269,7 +269,15 @@ class _FavoritesViewState extends State<_FavoritesView> {
             HomePlaceCard(
               place: place,
               mode: context.watch<ExperienceModeBloc>().state.mode,
+              key: ValueKey(favorite.businessId),
               isFavorite: true,
+              onFavoriteChanged: (isFavorite) {
+                if (!isFavorite) {
+                  context.read<FavoritesBloc>().add(
+                    FavoritesItemRemoved(favorite.businessId),
+                  );
+                }
+              },
               onTap: () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(

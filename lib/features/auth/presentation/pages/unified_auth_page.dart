@@ -171,8 +171,8 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
 
   void _showFirebaseAuthSuccess(BuildContext context, FirebaseAuthState state) {
     final message = switch (state.authAction) {
-      'link_legacy' => '¡Listo! Tu cuenta Ciervo Club está activa.',
-      'register' => '¡Bienvenido a Ciervo Club!',
+      'link_legacy' => '¡Listo! Tu cuenta Trans Conecta está activa.',
+      'register' => '¡Bienvenido a Trans Conecta!',
       _ => 'Sesión iniciada.',
     };
     ScaffoldMessenger.of(
@@ -203,9 +203,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
     final countryCode = context.read<FirebaseAuthBloc>().state.countryCode;
     final authBloc = context.read<AuthBloc>();
     final before = authBloc.state.lookupSeq;
-    authBloc.add(
-      AuthLookupAccount(email: email, countryCode: countryCode),
-    );
+    authBloc.add(AuthLookupAccount(email: email, countryCode: countryCode));
     final next = await authBloc.stream.firstWhere(
       (state) => state.lookupSeq != before,
     );
@@ -344,7 +342,9 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       return;
     }
     final phone = _phoneController.text.trim();
-    if (_googleMode && phone.isNotEmpty && InputValidators.phone(phone) != null) {
+    if (_googleMode &&
+        phone.isNotEmpty &&
+        InputValidators.phone(phone) != null) {
       setState(() => _phoneFieldError = InputValidators.phone(phone));
       return;
     }
@@ -475,16 +475,16 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
                       _header(context),
                     if (!compactHeader) const SizedBox(height: AppSpacing.md),
                     Expanded(child: _emailTab(context)),
-                    if (!compactHeader)
-                      Padding(
-                        padding: const EdgeInsets.only(top: AppSpacing.md),
-                        child: CiervoButton(
-                          label: 'Soy hijo/a',
-                          variant: CiervoButtonVariant.secondary,
-                          icon: Icons.child_care_outlined,
-                          onPressed: () => context.go(AppRoutes.kidLogin),
-                        ),
-                      ),
+                    // if (!compactHeader)
+                    // Padding(
+                    // padding: const EdgeInsets.only(top: AppSpacing.md),
+                    // child: CiervoButton(
+                    // label: 'Soy hijo/a',
+                    // variant: CiervoButtonVariant.secondary,
+                    // icon: Icons.child_care_outlined,
+                    // onPressed: () => context.go(AppRoutes.kidLogin),
+                    // ),
+                    // ),
                   ],
                 ),
               );
@@ -502,12 +502,12 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Image.asset(
-            'assets/notifications/ciervo_logo_gold.png',
+            'assets/branding/trans_conecta.jpg',
             height: 36,
             fit: BoxFit.contain,
           ),
           const SizedBox(width: AppSpacing.sm),
-          Text('Ciervo Club', style: Theme.of(context).textTheme.titleMedium),
+          Text('Trans Conecta', style: Theme.of(context).textTheme.titleMedium),
         ],
       ),
     );
@@ -530,13 +530,13 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
       child: Column(
         children: [
           Image.asset(
-            'assets/notifications/ciervo_logo_gold.png',
+            'assets/branding/trans_conecta.jpg',
             height: 64,
             fit: BoxFit.contain,
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            'Ciervo Club',
+            'Trans Conecta',
             style: Theme.of(context).textTheme.headlineSmall,
             textAlign: TextAlign.center,
           ),
@@ -642,7 +642,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
           Text(
             _lookup?.emailVerified == false
                 ? 'Este correo está registrado pero aún no está verificado.'
-                : 'Este correo ya está registrado en Ciervo.',
+                : 'Este correo ya está registrado en Trans Conecta.',
             style: Theme.of(context).textTheme.bodyMedium,
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -736,7 +736,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
   Widget _emailPasswordStep(BuildContext context, bool loading) {
     final isLegacyMigration = _lookup?.resolvedFlow == AuthFlow.legacyMigration;
     final subtitle = isLegacyMigration
-        ? 'Ingresa tu contraseña de Ciervo Club. Te enviaremos un correo de verificación.'
+        ? 'Ingresa tu contraseña de Trans Conecta. Te enviaremos un correo de verificación.'
         : 'Ingresa la contraseña de tu cuenta.';
 
     return CiervoCard(
@@ -941,7 +941,7 @@ class _UnifiedAuthViewState extends State<_UnifiedAuthView> {
           Text(
             _googleMode
                 ? 'Google ya verificó tu correo. Completa los datos de tu cuenta.'
-                : 'Completa los datos de tu cuenta Ciervo Club.',
+                : 'Completa los datos de tu cuenta Trans Conecta.',
           ),
           const SizedBox(height: AppSpacing.lg),
           TextField(

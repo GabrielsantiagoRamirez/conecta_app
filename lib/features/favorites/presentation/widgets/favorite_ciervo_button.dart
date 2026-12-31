@@ -12,7 +12,7 @@ import '../../../memberships/presentation/bloc/membership_bloc.dart';
 import '../../domain/repositories/favorites_repository.dart';
 import '../bloc/favorite_toggle_bloc.dart';
 
-/// Favorito con icono ciervo (marca establecimiento como favorito).
+/// Marca un establecimiento como favorito.
 class FavoriteCiervoButton extends StatelessWidget {
   const FavoriteCiervoButton({
     required this.businessId,
@@ -151,26 +151,27 @@ class _FavoriteToggleViewState extends State<_FavoriteToggleView> {
                         dimension: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : ColorFiltered(
-                        colorFilter: ColorFilter.mode(
-                          favorite
-                              ? AppColors.primary
-                              : Colors.white.withValues(alpha: 0.85),
-                          BlendMode.srcIn,
-                        ),
-                        child: Image.asset(
-                          'assets/branding/ciervo_head_gold.png',
-                          width: widget.size * 0.62,
-                          height: widget.size * 0.62,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => Icon(
-                            favorite ? Icons.pets : Icons.pets_outlined,
-                            size: widget.size * 0.5,
-                            color: favorite
-                                ? AppColors.primary
-                                : Colors.white.withValues(alpha: 0.85),
-                          ),
-                        ),
+                    : Tooltip(
+                        message: favorite ? 'Quitar de favoritos' : 'Me gusta',
+                        child: favorite
+                            ? ShaderMask(
+                                blendMode: BlendMode.srcIn,
+                                shaderCallback: (bounds) => const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [AppColors.primary, AppColors.accent],
+                                ).createShader(bounds),
+                                child: Icon(
+                                  Icons.favorite_rounded,
+                                  size: widget.size * 0.57,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Icon(
+                                Icons.favorite_border_rounded,
+                                size: widget.size * 0.57,
+                                color: Colors.white,
+                              ),
                       ),
               ),
             ),

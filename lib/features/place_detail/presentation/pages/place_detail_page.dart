@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../core/errors/user_error_message.dart';
 import '../../../../core/experience/experience_mode.dart';
 import '../../../../core/experience/experience_mode_bloc.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -15,11 +16,11 @@ import '../../../../shared/widgets/ciervo_chip_tag.dart';
 import '../../../../shared/widgets/ciervo_brand_loader.dart';
 import '../../../users/domain/entities/user_search_result.dart';
 import '../../../users/presentation/pages/user_search_page.dart';
-import '../../../loyalty/presentation/widgets/loyalty_offers_panel.dart';
+// import '../../../loyalty/presentation/widgets/loyalty_offers_panel.dart';
 import '../../../home/domain/entities/home_place.dart';
 import '../../../chat/domain/repositories/chat_repository.dart';
 import '../../../chat/presentation/pages/chat_conversation_page.dart';
-import '../../../bonuses/presentation/pages/bonus_detail_page.dart';
+// import '../../../bonuses/presentation/pages/bonus_detail_page.dart';
 import '../../../campaigns/presentation/widgets/paid_campaign_banner_section.dart';
 import '../../../favorites/presentation/widgets/favorite_ciervo_button.dart';
 import '../../../../core/di/service_locator.dart';
@@ -84,6 +85,7 @@ class _PlaceDetailView extends StatefulWidget {
 
 class _PlaceDetailViewState extends State<_PlaceDetailView> {
   bool _chatDialogOpen = false;
+  bool _loadingReservationOptions = false;
 
   PlaceDetailState get _data => context.read<PlaceDetailBloc>().state;
   BusinessPublicDetail? get _publicDetail => _data.detail;
@@ -91,8 +93,6 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
   bool get _loadFailed => _data.status == PlaceDetailStatus.failure;
   String? get _loadErrorMessage => _data.errorMessage;
   List<BusinessProduct> get _products => _publicDetail?.products ?? const [];
-  List<ReservableOption> get _reservableOptions =>
-      _publicDetail?.reservableOptions ?? const [];
   AppLocation? get _location => _data.location;
   String? get _userCiervoCode => _publicDetail?.userCiervoCode;
   List<PlaceReview> get _reviews => _publicDetail?.reviews ?? const [];
@@ -246,7 +246,7 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
                     Text(detail.name, style: AppTextStyles.headline),
                     if (int.tryParse(detail.id) != null) ...[
                       const SizedBox(height: AppSpacing.md),
-                      LoyaltyOffersPanel(businessId: int.parse(detail.id)),
+                      // LoyaltyOffersPanel(businessId: int.parse(detail.id)),
                     ],
                     const SizedBox(height: AppSpacing.xs),
                     _MetaRow(
@@ -278,7 +278,7 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
                         businessCategoryId: businessCategoryId,
                       ),
                     const SizedBox(height: AppSpacing.lg),
-                    PlaceDetailBonusesSection(businessId: place.id),
+                    // PlaceDetailBonusesSection(businessId: place.id),
                     const SizedBox(height: AppSpacing.lg),
                     PaidCampaignBannerSection(
                       businessId: place.id,
@@ -327,7 +327,8 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
                       const SizedBox(height: AppSpacing.sm),
                       const _CapabilityLine(
                         icon: Icons.delivery_dining_outlined,
-                        text: 'Los domicilios de este comercio se piden en Ubitt.',
+                        text:
+                            'Los domicilios de este comercio se piden en Ubitt.',
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
@@ -451,7 +452,12 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
                     icon: Icons.event_seat,
                     dense: true,
                     showIcon: !narrow,
-                    onPressed: () => _showReservationSheet(context),
+                    state: _loadingReservationOptions
+                        ? CiervoButtonState.loading
+                        : CiervoButtonState.normal,
+                    onPressed: _loadingReservationOptions
+                        ? null
+                        : _showReservationSheet,
                   ),
                 ),
               ],
@@ -503,11 +509,7 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
       businessId: widget.place.id,
       name: name,
     );
-    final description = detail?.shareDescription?.trim();
-    final body = [
-      if (description != null && description.isNotEmpty) description,
-      link,
-    ].join('\n');
+    final body = 'Conecta conmigo en $name.\n$link';
 
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -518,7 +520,7 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
           children: [
             ListTile(
               leading: const Icon(Icons.person_search_outlined),
-              title: const Text('Enviar a un contacto Ciervo'),
+              title: const Text('Enviar por el chat de Trans Conecta'),
               onTap: () => Navigator.pop(context, 'ciervo'),
             ),
             ListTile(
@@ -532,7 +534,7 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
     );
     if (!mounted || choice == null) return;
     if (choice == 'os') {
-      await CiervoShare.shareText(body, subject: detail?.shareTitle ?? name);
+      await CiervoShare.shareText(body, subject: name);
       return;
     }
     final picked = await Navigator.of(context).push<UserSearchResult>(
@@ -663,13 +665,32 @@ class _PlaceDetailViewState extends State<_PlaceDetailView> {
     return null;
   }
 
-  void _showReservationSheet(BuildContext context) {
-    showBusinessReservationSheet(
-      context,
-      businessId: widget.place.id,
-      businessName: widget.place.name,
-      options: _reservableOptions,
-    );
+  Future<void> _showReservationSheet() async {
+    if (_loadingReservationOptions) return;
+    setState(() => _loadingReservationOptions = true);
+    try {
+      final result = await getIt<BusinessDetailRepository>().reservableOptions(
+        widget.place.id,
+      );
+      if (!mounted) return;
+      await result.when(
+        success: (options) async {
+          await showBusinessReservationSheet(
+            context,
+            businessId: widget.place.id,
+            businessName: widget.place.name,
+            options: options,
+          );
+        },
+        failure: (error) async {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(UserErrorMessage.from(error))));
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _loadingReservationOptions = false);
+    }
   }
 
   void _openOrderCheckout(BuildContext context) {

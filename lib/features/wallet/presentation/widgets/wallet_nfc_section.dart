@@ -104,7 +104,7 @@ class _WalletNfcSectionView extends StatelessWidget {
               if (legacyNfc)
                 ActionChip(
                   avatar: const Icon(Icons.nfc, size: 18),
-                  label: const Text('Pago NFC CIERVO'),
+                  label: const Text('Pago NFC Trans Conecta'),
                   onPressed: () => openNfcPaySetup(
                     context,
                     walletCardId: selectedCard?.id,

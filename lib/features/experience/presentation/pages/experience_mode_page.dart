@@ -124,7 +124,7 @@ class _ExperiencePanel extends StatelessWidget {
         : const Color(0xF20D0D0E);
     final titleColor = isDay ? AppColors.dayText : AppColors.textPrimary;
     final subtitleColor = isDay ? AppColors.dayTextMuted : AppColors.textMuted;
-    final brandColor = isDay ? AppColors.goldDark : AppColors.primaryHigh;
+    final brandColor = isDay ? Theme.of(context).colorScheme.primary : AppColors.primaryHigh;
     final shadowColor = isDay ? AppColors.shadowWarmSoft : Colors.black87;
 
     return Container(
@@ -165,11 +165,14 @@ class _ExperiencePanel extends StatelessWidget {
                 ),
               ],
             ),
-            child: Image.asset('assets/icon/icon.png', fit: BoxFit.contain),
+            child: Image.asset(
+              'assets/icon/trans_conecta.png',
+              fit: BoxFit.contain,
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
-            'CIERVO',
+            'Trans Conecta',
             style: TextStyle(
               color: brandColor,
               fontSize: 28,
@@ -228,7 +231,7 @@ class _ModeSelector extends StatelessWidget {
       decoration: BoxDecoration(
         color: isDayPreview ? const Color(0xFFF0E8D4) : const Color(0xFF151516),
         borderRadius: AppRadii.control,
-        border: Border.all(color: AppColors.goldDark.withValues(alpha: 0.55)),
+        border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.55)),
       ),
       child: Row(
         children: [
@@ -287,7 +290,7 @@ class _ModeSegment extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: selected
                 ? const LinearGradient(
-                    colors: [AppColors.primaryHigh, AppColors.goldDark],
+                    colors: [AppColors.primaryHigh, AppColors.primary],
                   )
                 : null,
             borderRadius: AppRadii.control,
@@ -306,7 +309,7 @@ class _ModeSegment extends StatelessWidget {
               Icon(
                 icon,
                 size: 18,
-                color: selected ? selectedFg : AppColors.goldDark,
+                color: selected ? selectedFg : Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 4),
               Flexible(
@@ -353,7 +356,7 @@ class _ContinueButton extends StatelessWidget {
           minimumSize: const Size.fromHeight(58),
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.dayText,
-          disabledBackgroundColor: AppColors.goldDark,
+          disabledBackgroundColor: Theme.of(context).colorScheme.primary,
           shape: AppRadii.controlShape,
           textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),

@@ -8,7 +8,7 @@ import '../../../../core/widgets/membership_upgrade_dialog.dart';
 import '../../../../shared/widgets/ciervo_empty_state.dart';
 import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
-import '../../../../shared/widgets/ciervo_logo_mark.dart';
+// import '../../../../shared/widgets/ciervo_logo_mark.dart';
 import '../../../media/presentation/authenticated_media_image.dart';
 import '../../../memberships/presentation/bloc/membership_bloc.dart';
 import '../../../notifications/presentation/bloc/notification_badges_bloc.dart';
@@ -52,7 +52,9 @@ class _ChatInboxViewState extends State<_ChatInboxView> {
 
   ChatInboxState get _data => context.read<ChatInboxBloc>().state;
 
-  List<ChatInboxItem> get _items => _data.items;
+  List<ChatInboxItem> get _items => _data.items
+      .where((item) => item.source != ChatInboxSource.vakupli)
+      .toList();
 
   Set<String> get _dismissedEmptyIds => _data.dismissedEmptyIds;
 
@@ -176,9 +178,7 @@ class _ChatInboxViewState extends State<_ChatInboxView> {
       );
       return;
     }
-    await Navigator.of(
-      context,
-    ).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => const FriendsPage(pickForChat: true),
       ),
@@ -219,14 +219,14 @@ class _ChatInboxViewState extends State<_ChatInboxView> {
                   : null,
               onTap: () => Navigator.pop(context, _ChatInboxFilter.business),
             ),
-            ListTile(
-              leading: const CiervoLogoMark(size: 22),
-              title: const Text('Planes Vaku'),
-              trailing: _filter == _ChatInboxFilter.vaku
-                  ? const Icon(Icons.check)
-                  : null,
-              onTap: () => Navigator.pop(context, _ChatInboxFilter.vaku),
-            ),
+            // ListTile(
+            // leading: const CiervoLogoMark(size: 22),
+            // title: const Text('Planes Vaku'),
+            // trailing: _filter == _ChatInboxFilter.vaku
+            // ? const Icon(Icons.check)
+            // : null,
+            // onTap: () => Navigator.pop(context, _ChatInboxFilter.vaku),
+            // ),
             ListTile(
               leading: const Icon(Icons.history),
               title: const Text('Chats archivados'),
@@ -276,53 +276,55 @@ class _ChatInboxViewState extends State<_ChatInboxView> {
               .state
               .canUsePrivateChat();
           return Scaffold(
-      appBar: AppBar(
-        title: const Text('Chats'),
-        actions: [
-          IconButton(
-            tooltip: 'Filtrar chats',
-            icon: Icon(
-              _filter == _ChatInboxFilter.all
-                  ? Icons.filter_list_outlined
-                  : Icons.filter_list,
+            appBar: AppBar(
+              title: const Text('Chats'),
+              actions: [
+                IconButton(
+                  tooltip: 'Filtrar chats',
+                  icon: Icon(
+                    _filter == _ChatInboxFilter.all
+                        ? Icons.filter_list_outlined
+                        : Icons.filter_list,
+                  ),
+                  onPressed: _pickFilter,
+                ),
+                IconButton(
+                  tooltip: canPrivateChat
+                      ? 'Elegir amigo'
+                      : 'Chat privado no incluido en tu plan',
+                  icon: const Icon(Icons.person_search_outlined),
+                  onPressed: _openUserSearch,
+                ),
+                // IconButton(
+                // tooltip: 'Planes Vaku',
+                // icon: const CiervoLogoMark(size: 24),
+                // onPressed: () async {
+                // await Navigator.of(context).push(
+                // MaterialPageRoute<void>(builder: (_) => const VakupliPage()),
+                // );
+                // if (!mounted) return;
+                // await _load();
+                // if (!mounted) return;
+                // final hasVaku = _items.any(
+                // (item) => item.source == ChatInboxSource.vakupli,
+                // );
+                // if (hasVaku) {
+                // setState(() => _filter = _ChatInboxFilter.vaku);
+                // }
+                // },
+                // ),
+              ],
             ),
-            onPressed: _pickFilter,
-          ),
-          IconButton(
-            tooltip: canPrivateChat
-                ? 'Elegir amigo'
-                : 'Chat privado no incluido en tu plan',
-            icon: const Icon(Icons.person_search_outlined),
-            onPressed: _openUserSearch,
-          ),
-          IconButton(
-            tooltip: 'Planes Vaku',
-            icon: const CiervoLogoMark(size: 24),
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const VakupliPage()),
-              );
-              if (!mounted) return;
-              await _load();
-              if (!mounted) return;
-              final hasVaku = _items.any(
-                (item) => item.source == ChatInboxSource.vakupli,
-              );
-              if (hasVaku) {
-                setState(() => _filter = _ChatInboxFilter.vaku);
-              }
-            },
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openUserSearch,
-        icon: Icon(
-          canPrivateChat ? Icons.add_comment_outlined : Icons.lock_outline,
-        ),
-        label: Text(canPrivateChat ? 'Nuevo' : 'Mejorar plan'),
-      ),
-      body: _buildBody(canPrivateChat),
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: _openUserSearch,
+              icon: Icon(
+                canPrivateChat
+                    ? Icons.add_comment_outlined
+                    : Icons.lock_outline,
+              ),
+              label: Text(canPrivateChat ? 'Nuevo' : 'Mejorar plan'),
+            ),
+            body: _buildBody(canPrivateChat),
           );
         },
       ),

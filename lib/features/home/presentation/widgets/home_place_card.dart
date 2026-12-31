@@ -15,6 +15,7 @@ class HomePlaceCard extends StatelessWidget {
     required this.onTap,
     required this.mode,
     this.isFavorite,
+    this.onFavoriteChanged,
     this.showFavoriteToggle = true,
     super.key,
   });
@@ -23,6 +24,7 @@ class HomePlaceCard extends StatelessWidget {
   final VoidCallback onTap;
   final ExperienceMode mode;
   final bool? isFavorite;
+  final ValueChanged<bool>? onFavoriteChanged;
   final bool showFavoriteToggle;
 
   @override
@@ -99,9 +101,10 @@ class HomePlaceCard extends StatelessWidget {
                           businessId: place.id,
                           initialValue: isFavorite ?? place.isFavorite,
                           size: 39,
+                          onChanged: onFavoriteChanged,
                         )
                       else if (isFavorite ?? place.isFavorite)
-                        const _IconBadge(icon: Icons.pets, label: 'Favorito'),
+                        const _IconBadge(icon: Icons.favorite_rounded, label: 'Favorito'),
                       if (place.isOpen != null) ...[
                         const SizedBox(width: AppSpacing.xs),
                         _Badge(
@@ -209,7 +212,7 @@ class _AmenityIcon {
 List<_AmenityIcon> _amenityIcons(HomePlace place) {
   return [
     if (place.acceptsCiervoPayments)
-      const _AmenityIcon(Icons.payments_outlined, 'Pagos CIERVO'),
+      const _AmenityIcon(Icons.payments_outlined, 'Pagos Trans Conecta'),
     if (place.hasDelivery)
       const _AmenityIcon(Icons.delivery_dining_outlined, 'Delivery'),
     if (place.requiresReservation)

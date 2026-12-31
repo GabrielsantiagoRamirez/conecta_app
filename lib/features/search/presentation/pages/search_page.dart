@@ -75,98 +75,105 @@ class _SearchViewState extends State<_SearchView> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Buscar')),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.md,
-              AppSpacing.lg,
-              AppSpacing.sm,
-            ),
+      body: NestedScrollView(
+        headerSliverBuilder: (context, _) => [
+          SliverToBoxAdapter(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  controller: _controller,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _submit(),
-                  decoration: InputDecoration(
-                    hintText:
-                        'Personas, lugares, productos, promos, servicios…',
-                    prefixIcon: const Icon(Icons.search_rounded),
-                    suffixIcon: _controller.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _controller.clear();
-                              setState(() {});
-                            },
-                          ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
                   ),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    FilterChip(
-                      label: Text(
-                        state.counts.total > 0
-                            ? 'Todo (${state.total})'
-                            : 'Todo',
-                      ),
-                      selected: state.selectedType == null,
-                      onSelected: (_) =>
-                          cubit.add(const GlobalSearchSelectType(null)),
-                    ),
-                    for (final type in const [
-                      GlobalSearchItemType.person,
-                      GlobalSearchItemType.business,
-                      GlobalSearchItemType.product,
-                      GlobalSearchItemType.promotion,
-                      GlobalSearchItemType.service,
-                      GlobalSearchItemType.event,
-                    ])
-                      FilterChip(
-                        avatar: Icon(iconForSearchType(type), size: 16),
-                        label: Text(
-                          state.counts.forType(type) > 0
-                              ? '${type.chipLabel} (${state.counts.forType(type)})'
-                              : type.chipLabel,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _controller,
+                        autofocus: true,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _submit(),
+                        decoration: InputDecoration(
+                          hintText:
+                              'Personas, lugares, productos, promos, servicios…',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          suffixIcon: _controller.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  onPressed: () {
+                                    _controller.clear();
+                                    setState(() {});
+                                  },
+                                ),
                         ),
-                        selected: state.selectedType == type,
-                        onSelected: (_) => cubit.add(GlobalSearchSelectType(type)),
+                        onChanged: (_) => setState(() {}),
                       ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            cubit.add(const GlobalSearchSearchNearby()),
-                        icon: const Icon(Icons.near_me_outlined),
-                        label: const Text('Cerca de mí'),
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          FilterChip(
+                            label: Text(
+                              state.counts.total > 0
+                                  ? 'Todo (${state.total})'
+                                  : 'Todo',
+                            ),
+                            selected: state.selectedType == null,
+                            onSelected: (_) =>
+                                cubit.add(const GlobalSearchSelectType(null)),
+                          ),
+                          for (final type in const [
+                            GlobalSearchItemType.person,
+                            GlobalSearchItemType.business,
+                            GlobalSearchItemType.product,
+                            GlobalSearchItemType.promotion,
+                            GlobalSearchItemType.service,
+                            GlobalSearchItemType.event,
+                          ])
+                            FilterChip(
+                              avatar: Icon(iconForSearchType(type), size: 16),
+                              label: Text(
+                                state.counts.forType(type) > 0
+                                    ? '${type.chipLabel} (${state.counts.forType(type)})'
+                                    : type.chipLabel,
+                              ),
+                              selected: state.selectedType == type,
+                              onSelected: (_) =>
+                                  cubit.add(GlobalSearchSelectType(type)),
+                            ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    FilledButton(
-                      onPressed: _submit,
-                      child: const Text('Buscar'),
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  cubit.add(const GlobalSearchSearchNearby()),
+                              icon: const Icon(Icons.near_me_outlined),
+                              label: const Text('Cerca de mí'),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          FilledButton(
+                            onPressed: _submit,
+                            child: const Text('Buscar'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
+                const Divider(height: 1),
               ],
             ),
           ),
-          const Divider(height: 1),
-          Expanded(child: _ResultsBody(state: state)),
         ],
+        body: _ResultsBody(state: state),
       ),
     );
   }
@@ -179,7 +186,7 @@ class _ResultsBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return switch (state.status) {
+    final results = switch (state.status) {
       GlobalSearchStatus.initial => const CiervoEmptyState(
         title: '¿Qué estás buscando?',
         description:
@@ -188,7 +195,7 @@ class _ResultsBody extends StatelessWidget {
       ),
       GlobalSearchStatus.loading => const Padding(
         padding: EdgeInsets.all(AppSpacing.lg),
-        child: CiervoLoadingState(itemCount: 6),
+        child: CiervoLoadingState(showSkeletons: false),
       ),
       GlobalSearchStatus.failure => CiervoErrorState(
         title: 'No pudimos buscar',
@@ -219,6 +226,9 @@ class _ResultsBody extends StatelessWidget {
         },
       ),
     };
+    return state.status == GlobalSearchStatus.loaded
+        ? results
+        : ListView(children: [results]);
   }
 }
 

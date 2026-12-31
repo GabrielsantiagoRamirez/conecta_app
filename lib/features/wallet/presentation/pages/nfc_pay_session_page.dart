@@ -122,7 +122,7 @@ class _NfcPaySessionViewState extends State<_NfcPaySessionView> {
             date: now.toIso8601String(),
             time: now.toIso8601String(),
             shareDescription: widget.isDelivery
-                ? 'Tu pedido fue pagado con NFC CIERVO.'
+                ? 'Tu pedido fue pagado con NFC Trans Conecta.'
                 : 'El comercio cobró correctamente tu pago NFC.',
           ),
           onDone: () {
@@ -228,7 +228,7 @@ class _NfcPaySessionViewState extends State<_NfcPaySessionView> {
                 Text(
                   Platform.isIOS
                       ? 'En iOS muestra este codigo QR al comercio si el terminal no lee NFC del celular.'
-                      : 'Acerca tu celular al terminal CIERVO. Si no funciona, usa el codigo QR.',
+                      : 'Acerca tu celular al terminal Trans Conecta. Si no funciona, usa el codigo QR.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),

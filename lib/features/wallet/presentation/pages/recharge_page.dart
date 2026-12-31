@@ -107,7 +107,7 @@ class _RechargePageState extends State<RechargePage>
         amount: amount > 0 ? amount : null,
         currency: _displayCurrency,
         status: 'Pago realizado con éxito',
-        shareDescription: 'Tu saldo CIERVO fue recargado correctamente.',
+        shareDescription: 'Tu saldo Trans Conecta fue recargado correctamente.',
       ),
       referenceLabel: 'Tarjeta',
       referenceValue: widget.card.name,

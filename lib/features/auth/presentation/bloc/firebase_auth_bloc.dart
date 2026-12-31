@@ -950,9 +950,8 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
           return true;
         },
         failure: (error) async {
-          final message = _mapError(error).toLowerCase();
-          if (message.contains('firebase/login') ||
-              message.contains('usa firebase/login')) {
+          final message = _mapError(error);
+          if (message.toLowerCase().contains('firebase/login')) {
             return _loginExisting(
               email: trimmedEmail.isEmpty ? null : trimmedEmail,
               emit: emit,
@@ -968,7 +967,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
               channel: skipEmailLink
                   ? AuthSignupChannel.email
                   : AuthSignupChannel.phone,
-              errorMessage: FirebaseAuthErrors.userMessage(error),
+              errorMessage: message,
             ),
           );
           return false;
@@ -1307,7 +1306,7 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
       );
       if (isClosed) return false;
       return result.when(
-        success: (session) {
+        success: (session) async {
           emit(
             state.copyWith(
               status: FirebaseAuthStatus.success,
@@ -1317,7 +1316,26 @@ class FirebaseAuthBloc extends Bloc<FirebaseAuthEvent, FirebaseAuthState> {
           );
           return true;
         },
-        failure: (error) {
+        failure: (error) async {
+          if (ErrorMapper.fromObject(error).code ==
+              'EMAIL_VERIFICATION_REQUIRED') {
+            String? verificationError;
+            try {
+              await _firebaseAuth.sendEmailVerification();
+              if (isClosed) return false;
+              markEmailVerificationSent();
+            } catch (sendError) {
+              verificationError = _mapError(sendError);
+            }
+            if (isClosed) return false;
+            emit(
+              state.copyWith(
+                status: FirebaseAuthStatus.emailVerificationPending,
+                errorMessage: verificationError,
+              ),
+            );
+            return false;
+          }
           if (_isNotRegistered(error)) {
             final user = _firebaseAuth.currentUser;
             final parts = (user?.displayName ?? '')

@@ -34,7 +34,7 @@ class QrHubPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('QR Ciervo')),
+      appBar: AppBar(title: const Text('QR Trans Conecta')),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
@@ -107,9 +107,8 @@ class _MyQrView extends StatelessWidget {
             return CiervoErrorState(
               title: 'No pudimos cargar tu QR',
               description: state.errorMessage ?? 'Intenta de nuevo.',
-              onRetry: () => context.read<QrHubBloc>().add(
-                QrHubIdentityRequested(),
-              ),
+              onRetry: () =>
+                  context.read<QrHubBloc>().add(QrHubIdentityRequested()),
             );
           }
 

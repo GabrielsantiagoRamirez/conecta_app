@@ -13,7 +13,7 @@ class MigrationSplashWidget extends StatelessWidget {
     this.errorMessage,
     this.title = 'Verificando tu cuenta',
     this.subtitle =
-        'Tu número ya está en Ciervo Club. Te enviaremos un código SMS '
+        'Tu número ya está en Trans Conecta. Te enviaremos un código SMS '
         'para confirmar que eres tú.',
   });
 

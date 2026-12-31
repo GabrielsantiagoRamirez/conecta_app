@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'favorite_ciervo_button.dart';
 
-/// Compatibilidad: cualquier “favorito corazón” ahora usa el ciervo.
+/// Variante de tamaño del botón de favoritos.
 class FavoriteHeartButton extends StatelessWidget {
   const FavoriteHeartButton({
     required this.businessId,

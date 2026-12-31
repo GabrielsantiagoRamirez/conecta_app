@@ -6,7 +6,7 @@ import '../../core/permissions/app_permission_service.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/utils/ciervo_id_qr.dart';
 
-/// Escanea un QR y devuelve el CIERVO ID detectado.
+/// Escanea un QR y devuelve el Trans Conecta ID detectado.
 class CiervoIdQrScannerPage extends StatefulWidget {
   const CiervoIdQrScannerPage({super.key});
 
@@ -59,7 +59,7 @@ class _CiervoIdQrScannerPageState extends State<CiervoIdQrScannerPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Escanear CIERVO ID')),
+      appBar: AppBar(title: const Text('Escanear Trans Conecta ID')),
       body: Column(
         children: [
           Expanded(
@@ -75,7 +75,7 @@ class _CiervoIdQrScannerPageState extends State<CiervoIdQrScannerPage> {
           Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
             child: Text(
-              'Apunta al QR del destinatario. También puedes escanear un CIERVO ID impreso.',
+              'Apunta al QR del destinatario. También puedes escanear un Trans Conecta ID impreso.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall,
             ),

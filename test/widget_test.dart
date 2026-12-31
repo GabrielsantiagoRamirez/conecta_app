@@ -18,7 +18,7 @@ void main() {
     await configureDependencies();
   });
 
-  testWidgets('Ciervo app renders splash while session is unknown', (
+  testWidgets('Trans Conecta renders splash while session is unknown', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(
@@ -30,6 +30,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 221));
     await tester.pump(const Duration(milliseconds: 650));
 
-    expect(find.text('Ciervo Club'), findsOneWidget);
+    expect(find.text('Trans Conecta'), findsOneWidget);
   });
 }

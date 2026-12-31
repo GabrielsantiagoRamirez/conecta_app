@@ -1,4 +1,5 @@
 import 'package:ciervo_clud/core/result/result.dart';
+import 'package:ciervo_clud/core/di/service_locator.dart';
 import 'package:ciervo_clud/features/chat/domain/entities/chat_conversation.dart';
 import 'package:ciervo_clud/features/chat/domain/entities/chat_message.dart';
 import 'package:ciervo_clud/features/chat/domain/repositories/chat_repository.dart';
@@ -12,6 +13,8 @@ void main() {
     tester,
   ) async {
     final repository = _ShareRepository();
+    getIt.registerSingleton<ChatRepository>(repository);
+    addTearDown(() => getIt.unregister<ChatRepository>());
     final navigatorKey = GlobalKey<NavigatorState>();
 
     await tester.pumpWidget(
@@ -29,7 +32,6 @@ void main() {
                   durationMinutes: 90,
                   language: 'ES',
                 ),
-                repository: repository,
               ),
               child: const Text('Compartir'),
             ),

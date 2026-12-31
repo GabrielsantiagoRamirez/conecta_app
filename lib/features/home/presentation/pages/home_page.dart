@@ -24,7 +24,7 @@ import '../../../../shared/widgets/ciervo_error_state.dart';
 import '../../../../shared/widgets/ciervo_loading_state.dart';
 import '../../../../shared/widgets/staggered_reveal.dart';
 import '../../../discovery/presentation/widgets/activity_feed_section.dart';
-import '../../../bonuses/presentation/pages/bonuses_pages.dart';
+// import '../../../bonuses/presentation/pages/bonuses_pages.dart';
 import '../../../campaigns/presentation/widgets/paid_campaign_banner_section.dart';
 import '../../../favorites/presentation/widgets/home_favorites_section.dart';
 import '../../../discovery/data/repositories/business_categories_repository.dart';
@@ -43,7 +43,8 @@ import '../widgets/home_place_card.dart';
 import '../widgets/home_search_bar.dart';
 import '../widgets/home_services_grid.dart';
 import '../widgets/home_top_bar.dart';
-import '../../../ciervo_ai/presentation/widgets/ciervo_ai_home_card.dart';
+// import '../../../ciervo_ai/presentation/widgets/ciervo_ai_home_card.dart';
+import '../../../trans_conecta_pay/trans_conecta_pay_config.dart';
 import '../widgets/location_permission_card.dart';
 import '../widgets/smart_filters_sheet.dart';
 import '../../../onboarding/entry_permissions_prompt.dart';
@@ -120,7 +121,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     _kidContext = getIt<SelectedKidContext>();
     _kidContext.addListener(_onKidModeChanged);
     _autoRefreshTimer = Timer.periodic(const Duration(minutes: 3), (_) {
-      if (!_appResumed || !mounted) return;
+      if (!_appResumed || !mounted || ModalRoute.of(context)?.isCurrent != true)
+        return;
       _refreshFeedSections();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -155,11 +157,10 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     if (!mounted) return;
     final status = await getIt<LocationService>().permissionStatus();
     if (!mounted) return;
-    if (status == AppLocationPermissionStatus.granted) {
-      await _runHomeDiscovery(
-        context.read<HomeDiscoveryBloc>(),
-        const HomeDiscoveryRequestLocation(),
-      );
+    final bloc = context.read<HomeDiscoveryBloc>();
+    if (status == AppLocationPermissionStatus.granted &&
+        bloc.state.permissionStatus != status) {
+      await _runHomeDiscovery(bloc, const HomeDiscoveryRequestLocation());
     }
   }
 
@@ -203,6 +204,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
     HomeFeedRefresh.instance.refreshAll();
     final cubit = context.read<HomeDiscoveryBloc>();
     final state = cubit.state;
+    if (state.status == HomeDiscoveryStatus.loading) return;
     if (state.usingLocation) {
       cubit.add(const HomeDiscoveryLoadNearby());
     } else {
@@ -282,10 +284,8 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                       ExperienceModeSetMode(mode),
                                     );
                                   },
-                                  onOpenAi: () => context.push(
-                                    '/ai',
-                                    extra: state.city,
-                                  ),
+                                  onOpenAi: () =>
+                                      context.push('/ai', extra: state.city),
                                   onOpenFilters: () async {
                                     final applied = await showSmartFiltersSheet(
                                       context: context,
@@ -301,7 +301,7 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(height: AppSpacing.xl),
                                 Text(
-                                  'Explora Ciervo',
+                                  'Explora Trans Conecta',
                                   style: Theme.of(
                                     context,
                                   ).textTheme.headlineMedium,
@@ -332,7 +332,13 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                 //  onPressed: () => context.push('/marketplace'),
                                 //),
                                 const SizedBox(height: AppSpacing.md),
-                                CiervoAiHomeCard(city: state.city),
+                                if (transConectaPayEnabled)
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        context.push('/trans-conecta-pay'),
+                                    icon: const Icon(Icons.qr_code_2),
+                                    label: const Text('Trans Conecta Pay'),
+                                  ),
                                 if (shouldShowPermission) ...[
                                   const SizedBox(height: AppSpacing.lg),
                                   LocationPermissionCard(
@@ -403,19 +409,19 @@ class _HomeViewState extends State<_HomeView> with WidgetsBindingObserver {
                                   onFindCommerce: _focusCommerceSearch,
                                 ),
                                 const SizedBox(height: AppSpacing.lg),
-                                HomeBonusesSection(
-                                  title: 'Bonos cerca de ti',
-                                  onlyFavorites: false,
-                                  country: state.countryCode,
-                                  city: state.city,
-                                ),
+                                // HomeBonusesSection(
+                                // title: 'Bonos cerca de ti',
+                                // onlyFavorites: false,
+                                // country: state.countryCode,
+                                // city: state.city,
+                                // ),
                                 const SizedBox(height: AppSpacing.lg),
-                                HomeBonusesSection(
-                                  title: 'Bonos de tus favoritos',
-                                  onlyFavorites: true,
-                                  country: state.countryCode,
-                                  city: state.city,
-                                ),
+                                // HomeBonusesSection(
+                                // title: 'Bonos de tus favoritos',
+                                // onlyFavorites: true,
+                                // country: state.countryCode,
+                                // city: state.city,
+                                // ),
                                 const SizedBox(height: AppSpacing.lg),
                               ],
                             ),
@@ -467,7 +473,13 @@ class _DiscoveryResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return switch (state.status) {
+    final visibleStatus =
+        state.businesses.isNotEmpty &&
+            (state.status == HomeDiscoveryStatus.loading ||
+                state.status == HomeDiscoveryStatus.failure)
+        ? HomeDiscoveryStatus.loaded
+        : state.status;
+    return switch (visibleStatus) {
       HomeDiscoveryStatus.initial || HomeDiscoveryStatus.loading =>
         const SliverToBoxAdapter(child: CiervoLoadingState(itemCount: 4)),
       HomeDiscoveryStatus.empty => SliverToBoxAdapter(

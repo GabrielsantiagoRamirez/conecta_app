@@ -28,7 +28,10 @@ class ChatButtonsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visible = buttons.visibleOnMobile();
+    final visible = buttons
+        .visibleOnMobile()
+        .where((button) => isTransConectaChatAction(button.code))
+        .toList();
     var effective = visible.isNotEmpty
         ? visible
         : (familyKidMode || familyThread

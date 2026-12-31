@@ -99,7 +99,7 @@ class _PremiumWalletDashboardState extends State<PremiumWalletDashboard> {
                   holderName: userName,
                   alias: _displayAlias ?? card.name,
                   status: card.status,
-                  mask: card.mask ?? 'Tarjeta digital CIERVO',
+                  mask: card.mask ?? 'Tarjeta digital Trans Conecta',
                   isBlocked: card.isBlocked,
                   onCustomizeAlias: () => _editAlias(context, card),
                   onNfcTap: () =>
@@ -258,7 +258,7 @@ class _Header extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Bienvenido a tu cuenta Ciervo',
+                'Bienvenido a tu cuenta Trans Conecta',
                 style: TextStyle(color: palette.textMuted),
               ),
             ],

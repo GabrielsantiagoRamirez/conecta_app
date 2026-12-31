@@ -150,7 +150,7 @@ class _LinkAccountPhoneSheetState extends State<_LinkAccountPhoneSheet> {
           Text(
             waitingSms
                 ? 'Te enviamos un código a ${PhoneCountry.formatForDisplay(_e164)}.'
-                : 'Guarda el número en tu cuenta Ciervo. Así los pagos NFC no fallan por teléfono vacío.',
+                : 'Guarda el número en tu cuenta Trans Conecta. Así los pagos NFC no fallan por teléfono vacío.',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyMedium,
           ),

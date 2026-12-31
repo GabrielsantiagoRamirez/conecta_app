@@ -5,6 +5,7 @@ import '../../domain/entities/payment_config.dart';
 import '../../domain/entities/payment_history_item.dart';
 import '../../domain/entities/payment_intent.dart';
 import '../../domain/repositories/payments_repository.dart';
+import '../dtos/payment_dtos.dart';
 import '../datasources/payments_remote_datasource.dart';
 
 class PaymentsRepositoryImpl implements PaymentsRepository {
@@ -23,6 +24,10 @@ class PaymentsRepositoryImpl implements PaymentsRepository {
     required String currency,
     required String idempotencyKey,
   }) => _guard(() async {
+    final countryCode = CountryRegistration.countryCodeFromCurrency(currency);
+    if (countryCode == null || !const {'CO', 'CL'}.contains(countryCode)) {
+      throw ArgumentError.value(currency, 'currency', 'Mercado Pago solo admite COP/CO o CLP/CL.');
+    }
     final parsedCard = int.tryParse(walletCardId);
     try {
       return (await _remote.createIntent({
@@ -31,7 +36,8 @@ class PaymentsRepositoryImpl implements PaymentsRepository {
           amount,
           currency,
         ),
-        'currency': currency,
+        'currency': currency.toUpperCase(),
+        'countryCode': countryCode,
         'walletCardId': parsedCard ?? walletCardId,
         'idempotencyKey': idempotencyKey,
       })).toDomain();
@@ -49,27 +55,31 @@ class PaymentsRepositoryImpl implements PaymentsRepository {
   Future<Result<PaymentIntent>> createDeliveryPayment({
     required String deliveryOrderId,
     required String idempotencyKey,
-  }) => _guard(
-    () async => (await _remote.createIntent({
+  }) => _guard(() async {
+    final countryContext = _countryContext(await _remote.config());
+    return (await _remote.createIntent({
       'type': 'delivery_order',
       'deliveryOrderId': int.tryParse(deliveryOrderId) ?? deliveryOrderId,
+      ...countryContext,
       'idempotencyKey': idempotencyKey,
-    })).toDomain(),
-  );
+    })).toDomain();
+  });
 
   @override
   Future<Result<PaymentIntent>> createBookingPayment({
     required String bookingId,
     required String businessId,
     required String idempotencyKey,
-  }) => _guard(
-    () async => (await _remote.createIntent({
+  }) => _guard(() async {
+    final countryContext = _countryContext(await _remote.config());
+    return (await _remote.createIntent({
       'type': 'booking',
       'bookingId': int.tryParse(bookingId) ?? bookingId,
       'businessId': int.tryParse(businessId) ?? businessId,
+      ...countryContext,
       'idempotencyKey': idempotencyKey,
-    })).toDomain(),
-  );
+    })).toDomain();
+  });
 
   @override
   Future<Result<PaymentIntent>> createMembershipSubscribeIntent({
@@ -128,5 +138,15 @@ class PaymentsRepositoryImpl implements PaymentsRepository {
     } catch (error) {
       return Failure(ErrorMapper.fromObject(error));
     }
+  }
+
+  Map<String, String> _countryContext(PaymentConfigDto config) {
+    final country = config.countryCode.trim().toUpperCase();
+    final currency = config.currency.trim().toUpperCase();
+    if ((country == 'CO' && currency == 'COP') ||
+        (country == 'CL' && currency == 'CLP')) {
+      return {'countryCode': country, 'currency': currency};
+    }
+    throw StateError('El backend no devolvió un país y moneda compatibles para el pago.');
   }
 }

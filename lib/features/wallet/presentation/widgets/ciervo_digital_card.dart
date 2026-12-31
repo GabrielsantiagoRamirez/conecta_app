@@ -144,7 +144,7 @@ class CiervoDigitalCard extends StatelessWidget {
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
                               child: Text(
-                                'CIERVO',
+                                'Trans Conecta',
                                 style: TextStyle(
                                   color: CiervoBrandColors.gold,
                                   fontWeight: FontWeight.w700,

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/errors/error_mapper.dart';
 import '../../../../core/errors/user_error_message.dart';
+import '../../../../core/country/country_registration.dart';
 import '../../data/chat_payments_remote_datasource.dart';
 
 sealed class ChatPayEvent {
@@ -72,6 +73,7 @@ class ChatPayBloc extends Bloc<ChatPayEvent, ChatPayState> {
         businessId: event.businessId,
         amount: event.amount,
         description: event.description,
+        currency: CountryRegistration.currencyForCountry(CountryRegistration.defaultCountryCode()),
       );
       if (isClosed || emit.isDone) return;
       emit(

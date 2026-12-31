@@ -9,7 +9,7 @@ class CiervoLoadingState extends StatelessWidget {
   const CiervoLoadingState({
     super.key,
     this.itemCount = 4,
-    this.message = 'Cargando Ciervo',
+    this.message = 'Cargando Conecta',
     this.showSkeletons = true,
   });
 

@@ -63,7 +63,7 @@ Future<void> handleNfcError(
       builder: (dialogContext) => AlertDialog(
         title: const Text('Plan Plus requerido'),
         content: const Text(
-          'Pago NFC CIERVO esta disponible en plan Plus o superior. '
+          'Pago NFC Trans Conecta esta disponible en plan Plus o superior. '
           'Actualiza tu membresia para continuar.',
         ),
         actions: [

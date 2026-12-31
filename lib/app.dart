@@ -122,7 +122,7 @@ class _CiervoAppState extends State<CiervoApp> with WidgetsBindingObserver {
       child: BlocBuilder<ExperienceModeBloc, ExperienceModeState>(
         builder: (context, state) {
           return MaterialApp.router(
-            title: 'CIERVO CLUB',
+            title: 'Trans Conecta',
             debugShowCheckedModeBanner: false,
             locale: const Locale('es'),
             supportedLocales: const [

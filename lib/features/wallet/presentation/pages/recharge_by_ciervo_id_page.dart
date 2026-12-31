@@ -70,7 +70,7 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
         builder: (context, state) {
           final intentId = state.rechargeIntent?.id ?? _lastIntentId;
           return Scaffold(
-            appBar: AppBar(title: const Text('Recargar por ID Ciervo')),
+            appBar: AppBar(title: const Text('Recargar por ID Trans Conecta')),
             body: Stack(
               children: [
                 AbsorbPointer(
@@ -100,7 +100,7 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
                                 const SizedBox(width: AppSpacing.sm),
                                 Expanded(
                                   child: Text(
-                                    'Esta recarga solo funciona para personas que ya tienen la app de Ciervo y un ID activo.',
+                                    'Esta recarga solo funciona para personas que ya tienen la app de Trans Conecta y un ID activo.',
                                     style: Theme.of(
                                       context,
                                     ).textTheme.bodySmall,
@@ -113,7 +113,7 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
                           TextField(
                             controller: _codeController,
                             decoration: const InputDecoration(
-                              hintText: 'Ciervo ID del destinatario',
+                              hintText: 'Trans Conecta ID del destinatario',
                               prefixIcon: Icon(Icons.alternate_email),
                             ),
                           ),
@@ -194,7 +194,7 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
     if (code.isEmpty || amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ingresa un Ciervo ID valido y un monto mayor a cero.'),
+          content: Text('Ingresa un Trans Conecta ID valido y un monto mayor a cero.'),
         ),
       );
       return;
@@ -205,7 +205,7 @@ class _RechargeByCiervoIdPageState extends State<RechargeByCiervoIdPage> {
         amount: amount,
         currency: _currency,
         description: _descriptionController.text.trim().isEmpty
-            ? 'Recarga CIERVO'
+            ? 'Recarga Trans Conecta'
             : _descriptionController.text.trim(),
       ),
     );

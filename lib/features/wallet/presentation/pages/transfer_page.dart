@@ -67,14 +67,14 @@ class _TransferPageState extends State<TransferPage> {
 
   String get _lookupHint => switch (_selectedAction) {
     TransferDirectoryAction.username => '@usuario',
-    TransferDirectoryAction.search => 'CIERVO ID, @usuario o nombre',
-    _ => 'CIERVO-########',
+    TransferDirectoryAction.search => 'Trans Conecta ID, @usuario o nombre',
+    _ => 'ID del destinatario',
   };
 
   String get _lookupLabel => switch (_selectedAction) {
     TransferDirectoryAction.username => 'Usuario',
     TransferDirectoryAction.search => 'Buscar destinatario',
-    _ => 'CIERVO ID del destinatario',
+    _ => 'Trans Conecta ID del destinatario',
   };
 
   Future<void> _onDirectoryAction(
@@ -223,7 +223,7 @@ class _TransferPageState extends State<TransferPage> {
                                 ),
                                 const SizedBox(height: AppSpacing.xs),
                                 Text(
-                                  'Busca por CIERVO ID, @usuario, contactos, favoritos o QR.',
+                                  'Busca por Trans Conecta ID, @usuario, contactos, favoritos o QR.',
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: Theme.of(
@@ -256,7 +256,7 @@ class _TransferPageState extends State<TransferPage> {
                                       ).showSnackBar(
                                         const SnackBar(
                                           content: Text(
-                                            'Escribe el CIERVO ID o @usuario del destinatario.',
+                                            'Escribe el Trans Conecta ID o @usuario del destinatario.',
                                           ),
                                         ),
                                       );
@@ -298,7 +298,7 @@ class _TransferPageState extends State<TransferPage> {
                                             ).showSnackBar(
                                               const SnackBar(
                                                 content: Text(
-                                                  'Escribe el CIERVO ID o @usuario del destinatario.',
+                                                  'Escribe el Trans Conecta ID o @usuario del destinatario.',
                                                 ),
                                               ),
                                             );

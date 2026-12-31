@@ -142,7 +142,7 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
-                          'Busca por CIERVO ID, @usuario, contactos, favoritos o QR.',
+                          'Busca por Trans Conecta ID, @usuario, contactos, favoritos o QR.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: AppSpacing.sm),
@@ -159,7 +159,7 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
                                 _selectedAction ==
                                     TransferDirectoryAction.username
                                 ? '@usuario'
-                                : 'CIERVO-XXXXXXXX',
+                                : 'ID del destinatario',
                             prefixIcon: Icon(
                               _selectedAction ==
                                       TransferDirectoryAction.username
@@ -168,7 +168,7 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
                             ),
                             helperText:
                                 _payerLabel ??
-                                'Identifica a la persona. Verás su nombre y CIERVO ID.',
+                                'Identifica a la persona. Verás su nombre y Trans Conecta ID.',
                           ),
                           onChanged: (_) => setState(() {}),
                         ),
@@ -341,7 +341,7 @@ class _RequestMoneyPageState extends State<RequestMoneyPage> {
           content: Text(
             widget.payerOptional
                 ? 'Ingresa un monto válido.'
-                : 'Ingresa CIERVO ID o @usuario y un monto válido.',
+                : 'Ingresa Trans Conecta ID o @usuario y un monto válido.',
           ),
         ),
       );

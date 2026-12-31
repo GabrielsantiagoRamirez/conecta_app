@@ -119,6 +119,7 @@ class BookingRepository {
         'date': date.toIso8601String().substring(0, 10),
         'time': _timeOnly(time),
         'peopleCount': peopleCount,
+        'idempotencyKey': 'reservation-$businessId-$reservableOptionId-${date.toIso8601String().substring(0, 10)}-${_timeOnly(time)}-$peopleCount',
         if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
       },
     );

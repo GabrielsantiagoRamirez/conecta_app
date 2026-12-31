@@ -397,7 +397,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
       emit(
         state.copyWith(
           status: WalletStatus.loaded,
-          errorMessage: 'Escribe el CIERVO ID o @usuario del destinatario.',
+          errorMessage: 'Escribe el Trans Conecta ID o @usuario del destinatario.',
           clearResolvedUser: true,
         ),
       );
@@ -757,7 +757,7 @@ class WalletBloc extends Bloc<WalletEvent, WalletState> {
     return result.when(
       success: (preview) {
         if (preview.blocked) {
-          return 'Esta operación está bloqueada. El riesgo lo decide Ciervo, no la app.';
+          return 'Esta operación está bloqueada. El riesgo lo decide Trans Conecta, no la app.';
         }
         return null;
       },
