@@ -26,8 +26,8 @@ class DefaultFirebaseOptions {
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyAUtVD8Zt2DFUpl8cFzEtTTh6jxfW6y86c',
-    appId: '1:420721280337:ios:f3b3e479cc758b97e97f70',
+    apiKey: 'AIzaSyDRaOYf5b_qSDtaNyeet6P16zCKsRyxEqo',
+    appId: '1:420721280337:ios:e9ac413d3cd65fb9e97f70',
     messagingSenderId: '420721280337',
     projectId: 'uplipay-ubitt',
     storageBucket: 'uplipay-ubitt.firebasestorage.app',

@@ -1,3 +1,11 @@
+// Align Android library plugins with the installed application SDK.
+subprojects {
+    pluginManager.withPlugin("com.android.library") {
+        extensions.getByType<com.android.build.api.variant.LibraryAndroidComponentsExtension>()
+            .finalizeDsl { extension -> extension.compileSdk = 36 }
+    }
+}
+
 allprojects {
     repositories {
         google()

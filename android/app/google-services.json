@@ -7,12 +7,44 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:420721280337:android:f3b3e479cc758b97e97f70",
+        "mobilesdk_app_id": "1:420721280337:android:45c2eb55a481524be97f70",
         "android_client_info": {
-          "package_name": "com.company.ciervoclub"
+          "package_name": "com.ciervo.ubitt"
         }
       },
       "oauth_client": [
+        {
+          "client_id": "420721280337-bgbldenilmf1rmeaeep6v9p4ns923mdf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ciervo.ubitt",
+            "certificate_hash": "a69a7b7e6637e4ea5d0978f73c870cc18414fc71"
+          }
+        },
+        {
+          "client_id": "420721280337-mftms026lvprcbdn4uocgbc4ducllbst.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ciervo.ubitt",
+            "certificate_hash": "55f60dd1063718493e1dbb325a3fa8b8f72ee032"
+          }
+        },
+        {
+          "client_id": "420721280337-oau4p0ev2btuh7q5rk56ojhgjcepc4nf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ciervo.ubitt",
+            "certificate_hash": "5f039a73e5a2d50e03dcee44cd665658ac3b4332"
+          }
+        },
+        {
+          "client_id": "420721280337-s580to30u81atbpt82uhou00mmldgr76.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ciervo.ubitt",
+            "certificate_hash": "d7be9e2e6fe00543742a5549d5b44c3419f4818b"
+          }
+        },
         {
           "client_id": "420721280337-h6e1r9fe7jce15cl7t2j2sk76g97foo3.apps.googleusercontent.com",
           "client_type": 3
@@ -29,6 +61,57 @@
             {
               "client_id": "420721280337-h6e1r9fe7jce15cl7t2j2sk76g97foo3.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "420721280337-lbv07aot29tp5rc86s1v8ktkm32gjcfp.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.company.ciervoclub"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:420721280337:android:f3b3e479cc758b97e97f70",
+        "android_client_info": {
+          "package_name": "com.company.ciervoclub"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "420721280337-me750i9s3lkp0ijunobu240pinj11c42.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.company.ciervoclub",
+            "certificate_hash": "f6aa032605bcab786ad37d5abc173baee27ef1ad"
+          }
+        },
+        {
+          "client_id": "420721280337-h6e1r9fe7jce15cl7t2j2sk76g97foo3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAUtVD8Zt2DFUpl8cFzEtTTh6jxfW6y86c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "420721280337-h6e1r9fe7jce15cl7t2j2sk76g97foo3.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "420721280337-lbv07aot29tp5rc86s1v8ktkm32gjcfp.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.company.ciervoclub"
+              }
             }
           ]
         }

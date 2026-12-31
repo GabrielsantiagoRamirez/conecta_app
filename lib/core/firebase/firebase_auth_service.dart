@@ -15,7 +15,7 @@ class FirebaseAuthService {
             // Google Play Services requires the web client to belong to the
             // project that owns the OAuth client for the Android signing key.
             serverClientId:
-                '613568140358-fio9sg78tfu2qkcbn33ljs34enkar98g.apps.googleusercontent.com',
+                '420721280337-h6e1r9fe7jce15cl7t2j2sk76g97foo3.apps.googleusercontent.com',
           );
 
   final GoogleSignIn _googleSignIn;

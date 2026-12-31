@@ -30,6 +30,10 @@
 				<string>ciervo</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array><string>com.googleusercontent.apps.420721280337-lbv07aot29tp5rc86s1v8ktkm32gjcfp</string></array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -95,5 +99,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-</dict>
+	<key>GIDClientID</key>
+	<string>420721280337-lbv07aot29tp5rc86s1v8ktkm32gjcfp.apps.googleusercontent.com</string>
+	</dict>
 </plist>
